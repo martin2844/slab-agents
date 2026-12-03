@@ -7,6 +7,7 @@ import {
   whatsappSession,
 } from "@/lib/integrations/whatsapp";
 import { whatsappDirectChatSchema } from "@/lib/whatsapp-automation";
+import { whatsappMediaPlaceholder } from "@/lib/whatsapp-media-text";
 import { whatsappAutomationRepository } from "@/lib/repositories/whatsapp-automation-repository";
 
 const eventSchema = z.object({
@@ -87,13 +88,18 @@ export async function receiveWhatsAppWebhook(request: Request) {
         : message.from;
   if (!whatsappDirectChatSchema.safeParse(chatId).success)
     return { accepted: false };
-  const text =
-    message.body?.slice(0, 8000) ||
-    (message.hasMedia
-      ? "[Attachment received. Its contents are unavailable; ask for text if needed.]"
-      : message.fromMe
-        ? "[The account owner sent a non-text WhatsApp message.]"
-        : "");
+  // Received voice notes and images are transcribed/described by the media
+  // worker before the turn runs; until then the caption (if any) is stored.
+  const mediaPending = !!message.hasMedia && !message.fromMe;
+  const caption = message.body?.slice(0, 8000) ?? "";
+  const text = mediaPending
+    ? whatsappMediaPlaceholder(caption)
+    : caption ||
+      (message.hasMedia
+        ? "[Attachment received. Its contents are unavailable; ask for text if needed.]"
+        : message.fromMe
+          ? "[The account owner sent a non-text WhatsApp message.]"
+          : "");
   if (!text) return { accepted: false };
   return {
     accepted: whatsappAutomationRepository.ingest({
@@ -104,6 +110,7 @@ export async function receiveWhatsAppWebhook(request: Request) {
       timestampMs: message.timestamp * 1000,
       fromMe: message.fromMe,
       source: message.source ?? "app",
+      mediaPending,
     }),
   };
 }

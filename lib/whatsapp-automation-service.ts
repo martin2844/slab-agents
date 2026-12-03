@@ -4,6 +4,7 @@ import { createRunExecution } from "@/lib/run-service";
 import { cancelRunnerRun } from "@/lib/runner";
 import { whatsappTurnInstructions } from "@/lib/whatsapp-guardrails";
 import { sendOverdueWhatsAppReviews } from "@/lib/whatsapp-review-fallback";
+import { processPendingWhatsAppMedia } from "@/lib/whatsapp-media";
 
 const state = globalThis as unknown as { slabWhatsAppTickBusy?: boolean };
 export async function tickWhatsAppAutomations(clock = new Date()) {
@@ -17,6 +18,10 @@ export async function tickWhatsAppAutomations(clock = new Date()) {
       await Promise.allSettled(
         cancellations.slice(offset, offset + 10).map(cancelRunnerRun),
       );
+    // Not awaited: downloads and transcription run in their own lane.
+    void processPendingWhatsAppMedia().catch(() => {
+      // Best effort; the claim waits a bounded time for pending media.
+    });
     await sendOverdueWhatsAppReviews(clock).catch(() => {
       // Best effort; the next tick retries overdue reviews.
     });

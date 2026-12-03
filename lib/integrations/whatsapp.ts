@@ -119,6 +119,46 @@ export async function wahaRequest(
   }
 }
 
+/** Download a file WAHA serves under /api/files/ (received media). */
+export async function wahaDownload(fileUrl: string, maxBytes: number) {
+  // WAHA reports its own base URL (localhost); only the path is trusted.
+  const { pathname } = new URL(fileUrl, "http://waha.invalid");
+  if (!pathname.startsWith(`/api/files/${whatsappSession}/`))
+    throw new DomainError("WAHA_MEDIA_INVALID", "Unexpected media URL.", 502);
+  const key = await readWahaKey();
+  const response = await fetch(
+    new URL(pathname, process.env.SLAB_WAHA_URL ?? "http://slab-whatsapp:3000"),
+    {
+      headers: { "X-Api-Key": key },
+      signal: AbortSignal.timeout(60_000),
+      cache: "no-store",
+      redirect: "error",
+    },
+  );
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw new DomainError(
+      "WAHA_REQUEST_FAILED",
+      `WhatsApp media download returned HTTP ${response.status}.`,
+      502,
+    );
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > maxBytes) {
+      await reader.cancel();
+      throw new DomainError("WAHA_MEDIA_TOO_LARGE", "Media is too large.", 413);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
 export async function getWhatsAppSession() {
   try {
     return sessionSchema.parse(

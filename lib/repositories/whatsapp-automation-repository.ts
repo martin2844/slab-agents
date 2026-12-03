@@ -43,6 +43,7 @@ type StoredMessage = {
   body: string;
   timestamp_ms: number;
   received_at: string;
+  media_status: string | null;
 };
 export type WhatsAppIncomingMessage = {
   account: string;
@@ -52,11 +53,24 @@ export type WhatsAppIncomingMessage = {
   timestampMs: number;
   fromMe: boolean;
   source: "app" | "api";
+  /** Received audio/image whose text is produced later by the media worker. */
+  mediaPending?: boolean;
+};
+export type WhatsAppPendingMedia = {
+  sequence: number;
+  account: string;
+  message_id: string;
+  chat_id: string;
+  body: string;
+  media_attempts: number;
 };
 const activeStatuses = new Set(["queued", "running", "waiting_approval"]);
 // WAHA fetch has a 20-second timeout. Allow a little recovery grace before
 // treating a process interruption as uncertain delivery rather than in-flight.
 const sendConfirmationWindowMs = 30_000;
+// A turn waits this long for voice notes/images to be transcribed or described
+// before the agent runs with whatever text is available.
+export const whatsappMediaWaitMs = 180_000;
 
 function conversation(account: string, chatId: string) {
   return db
@@ -138,8 +152,8 @@ export const whatsappAutomationRepository = {
       const inserted = db
         .prepare(
           `INSERT OR IGNORE INTO whatsapp_messages
-        (account,message_id,chat_id,body,from_me,received_at,timestamp_ms,handled)
-        VALUES (?,?,?,?,?,?,?,?)`,
+        (account,message_id,chat_id,body,from_me,received_at,timestamp_ms,handled,media_status)
+        VALUES (?,?,?,?,?,?,?,?,?)`,
         )
         .run(
           message.account,
@@ -150,6 +164,7 @@ export const whatsappAutomationRepository = {
           receivedAt.toISOString(),
           message.timestampMs,
           Number(message.fromMe),
+          message.mediaPending ? "pending" : null,
         );
       if (!inserted.changes) return false;
       db.prepare(
@@ -620,7 +635,7 @@ export const whatsappAutomationRepository = {
     return (
       db
         .prepare(
-          `SELECT message_id,body,from_me,timestamp_ms FROM whatsapp_messages
+          `SELECT message_id,body,from_me,timestamp_ms,media_status FROM whatsapp_messages
           WHERE account=? AND chat_id=? ORDER BY sequence DESC LIMIT ?`,
         )
         .all(account, chatId, limit) as Array<{
@@ -628,6 +643,7 @@ export const whatsappAutomationRepository = {
         body: string;
         from_me: number;
         timestamp_ms: number;
+        media_status: string | null;
       }>
     )
       .reverse()
@@ -636,8 +652,53 @@ export const whatsappAutomationRepository = {
         fromMe: !!row.from_me,
         body: row.body,
         timestamp: row.timestamp_ms,
-        hasMedia: false,
+        hasMedia: !!row.media_status,
       }));
+  },
+
+  /** Received media still waiting for its transcription/description. */
+  pendingMedia(limit = 5) {
+    return db
+      .prepare(
+        `SELECT sequence,account,message_id,chat_id,body,media_attempts FROM whatsapp_messages
+        WHERE media_status='pending' AND handled=0 AND run_id IS NULL
+        ORDER BY sequence LIMIT ?`,
+      )
+      .all(limit) as WhatsAppPendingMedia[];
+  },
+
+  /** Replace a pending media placeholder with its text. Only while unclaimed. */
+  resolveMedia(sequence: number, body: string, status: "done" | "failed") {
+    // Ingest already bumped the conversation revision for this message.
+    return (
+      db
+        .prepare(
+          "UPDATE whatsapp_messages SET body=?,media_status=? WHERE sequence=? AND media_status='pending' AND run_id IS NULL",
+        )
+        .run(body.slice(0, 8000), status, sequence).changes > 0
+    );
+  },
+
+  recordMediaAttempt(sequence: number) {
+    db.prepare(
+      "UPDATE whatsapp_messages SET media_attempts=media_attempts+1 WHERE sequence=?",
+    ).run(sequence);
+  },
+
+  /** Stored text (transcriptions/descriptions) for media messages, by id. */
+  mediaBodies(account: string, chatId: string, ids: string[]) {
+    if (!ids.length) return new Map<string, string>();
+    const rows = db
+      .prepare(
+        `SELECT message_id,body FROM whatsapp_messages WHERE account=? AND chat_id=?
+        AND media_status IN ('done','failed')
+        AND message_id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(account, chatId, JSON.stringify(ids)) as {
+      message_id: string;
+      body: string;
+    }[];
+    return new Map(rows.map((row) => [row.message_id, row.body]));
   },
 
   /**
@@ -740,8 +801,7 @@ export const whatsappAutomationRepository = {
       return "No customer messages are linked to this turn.";
     const state = conversation(current.account, current.chat_id);
     if (!state) return "WhatsApp conversation context is missing.";
-    if (state.active_run_id)
-      return "Another turn is in progress in this chat.";
+    if (state.active_run_id) return "Another turn is in progress in this chat.";
     const later = db
       .prepare(
         `SELECT
@@ -754,7 +814,8 @@ export const whatsappAutomationRepository = {
       newer: number | null;
     };
     if (later.newer) return "A newer turn already ran in this chat.";
-    if (later.owner) return "You already replied from WhatsApp after this turn.";
+    if (later.owner)
+      return "You already replied from WhatsApp after this turn.";
     const automation = automationRepository.getAutomation(
       current.automation_id,
     );
@@ -889,6 +950,15 @@ export const whatsappAutomationRepository = {
           firstAt + automation.whatsapp.maxWaitSeconds * 1000,
         );
         if (clock.getTime() < dueAt) continue;
+        if (
+          messages.some(
+            (item) =>
+              item.media_status === "pending" &&
+              clock.getTime() <
+                Date.parse(item.received_at) + whatsappMediaWaitMs,
+          )
+        )
+          continue;
         if (
           messages.length > 50 ||
           messages.reduce((n, item) => n + item.body.length, 0) > 40_000

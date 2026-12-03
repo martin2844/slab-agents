@@ -107,13 +107,11 @@ function pendingApproval(runId: string, automation: Automation) {
     .listForRun(runId)
     .find(
       (item) =>
-        item.status === "pending" &&
-        item.details.tool === "whatsapp_send_text",
+        item.status === "pending" && item.details.tool === "whatsapp_send_text",
     );
   if (!approval) return null;
   const action = approval.details.whatsappAction as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const hours =
     automation.whatsapp?.replyApproval === "review_exceptions"
       ? automation.whatsapp.reviewFallbackHours
@@ -269,9 +267,7 @@ export function getWhatsAppNavState() {
     attention: buildConversations(account, () => ({
       name: null,
       phone: null,
-    })).filter(
-      (chat) => chat.attention,
-    ).length,
+    })).filter((chat) => chat.attention).length,
   };
 }
 
@@ -318,6 +314,14 @@ export async function getWhatsAppHubMessages(
         ];
       })
       .sort((a, b) => a.timestamp - b.timestamp);
+    // Show the stored transcription/description for received media.
+    const mediaBodies = whatsappAutomationRepository.mediaBodies(
+      account,
+      chatId,
+      messages.filter((item) => item.hasMedia).map((item) => item.id),
+    );
+    for (const message of messages)
+      message.body = mediaBodies.get(message.id) ?? message.body;
     return { messages, source: "whatsapp" };
   } catch {
     return {
