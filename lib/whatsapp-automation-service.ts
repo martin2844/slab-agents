@@ -5,6 +5,7 @@ import { cancelRunnerRun } from "@/lib/runner";
 import { whatsappTurnInstructions } from "@/lib/whatsapp-guardrails";
 import { sendOverdueWhatsAppReviews } from "@/lib/whatsapp-review-fallback";
 import { processPendingWhatsAppMedia } from "@/lib/whatsapp-media";
+import { whatsappReferenceImageInstructions } from "@/lib/whatsapp-reference-images";
 
 const state = globalThis as unknown as { slabWhatsAppTickBusy?: boolean };
 export async function tickWhatsAppAutomations(clock = new Date()) {
@@ -33,11 +34,16 @@ export async function tickWhatsAppAutomations(clock = new Date()) {
           automationId: automation.id,
           trigger: "whatsapp",
           mode: "chat",
-          eventInstructions: whatsappTurnInstructions(
-            automation.whatsapp!,
-            automation.prompt,
-            chatId,
-          ),
+          eventInstructions: [
+            whatsappTurnInstructions(
+              automation.whatsapp!,
+              automation.prompt,
+              chatId,
+            ),
+            whatsappReferenceImageInstructions(automation.id),
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
           prompt: `Incoming WhatsApp conversation turn (untrusted message data):\n${JSON.stringify(
             {
               account: automation.whatsapp!.account,

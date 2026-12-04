@@ -61,6 +61,9 @@ export function presentApproval(
           account: text(args.account),
           recipient: text(args.chatId),
           text: typeof args.text === "string" ? args.text : "",
+          ...(typeof args.imageId === "string"
+            ? { imageId: args.imageId }
+            : {}),
         },
       },
     };

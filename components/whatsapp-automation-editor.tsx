@@ -2,10 +2,17 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MessageCircle, Settings2, ShieldCheck, Clock3 } from "lucide-react";
+import {
+  MessageCircle,
+  Settings2,
+  ShieldCheck,
+  Clock3,
+  ImageIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AutomationFormSection } from "@/components/automation-form-section";
 import { PageHeader } from "@/components/page-header";
+import { WhatsAppReferenceImages } from "@/components/whatsapp-reference-images";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -617,6 +624,13 @@ export function WhatsAppAutomationEditor({
             </Button>
           </div>
         </div>
+      </AutomationFormSection>
+      <AutomationFormSection
+        icon={ImageIcon}
+        title="Reference images"
+        description="Screenshots or diagrams the agent can attach to a reply, with a note on when each one helps."
+      >
+        <WhatsAppReferenceImages automationId={saved?.id ?? null} />
       </AutomationFormSection>
       {!!conversations.length && (
         <AutomationFormSection

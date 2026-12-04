@@ -120,6 +120,7 @@ function pendingApproval(runId: string, automation: Automation) {
     id: approval.id,
     runId,
     text: typeof action?.text === "string" ? action.text : "",
+    imageId: typeof action?.imageId === "string" ? action.imageId : null,
     createdAt: approval.createdAt,
     fallbackAt: hours
       ? new Date(

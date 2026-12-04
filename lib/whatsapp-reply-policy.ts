@@ -53,7 +53,7 @@ export function whatsappRunReplyConfig(runId: string) {
 export function assertWhatsAppSendApproved(
   runId: string,
   server: string,
-  args: { account: string; chatId: string; text: string },
+  args: { account: string; chatId: string; text: string; imageId?: string },
 ) {
   const approved = approvalRepository.listForRun(runId).some((approval) => {
     const details = approval.details;
@@ -68,7 +68,8 @@ export function assertWhatsAppSendApproved(
       details.writeContextRedacted !== true &&
       action?.account === args.account &&
       action.recipient === args.chatId &&
-      action.text === args.text
+      action.text === args.text &&
+      (action.imageId ?? null) === (args.imageId ?? null)
     );
   });
   if (!approved)

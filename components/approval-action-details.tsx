@@ -39,7 +39,8 @@ export function ApprovalActionDetails({
       </div>
     );
   const whatsapp = approval.details.whatsappAction as
-    { account?: string; recipient?: string; text?: string } | undefined;
+    | { account?: string; recipient?: string; text?: string; imageId?: string }
+    | undefined;
   if (whatsapp)
     return (
       <div className="overflow-hidden rounded-md border bg-background text-sm">
@@ -58,6 +59,14 @@ export function ApprovalActionDetails({
             Approval is disabled because part of the message contains hidden
             credentials. Ask the agent to prepare a message without them.
           </p>
+        )}
+        {whatsapp.imageId && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={`/api/whatsapp/reference-images/${encodeURIComponent(whatsapp.imageId)}/file`}
+            alt="Reference image attached to this reply"
+            className="max-h-72 w-auto border-b bg-muted/40 object-contain p-2"
+          />
         )}
         <pre className="max-h-64 overflow-auto whitespace-pre-wrap p-3 font-sans text-sm">
           {whatsapp.text || "Message unavailable; approval disabled."}

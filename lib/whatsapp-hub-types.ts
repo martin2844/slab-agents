@@ -3,11 +3,7 @@ import type { WhatsAppConversationState } from "@/lib/whatsapp-automation";
 
 /** Why a chat needs the owner, most urgent first. */
 export type WhatsAppHubAttention =
-  | "approval"
-  | "failed"
-  | "uncertain"
-  | "paused"
-  | "pending";
+  "approval" | "failed" | "uncertain" | "paused" | "pending";
 
 export type WhatsAppHubConversation = {
   account: string;
@@ -33,6 +29,8 @@ export type WhatsAppHubConversation = {
     id: string;
     runId: string;
     text: string;
+    /** Owner reference image attached to the draft, if any. */
+    imageId: string | null;
     createdAt: string;
     /** When the draft is sent automatically if the owner does not act. */
     fallbackAt: string | null;

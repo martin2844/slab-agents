@@ -64,9 +64,7 @@ export function WhatsAppHub({
     initialChatId ?? initialData.conversations[0]?.chatId ?? null,
   );
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"all" | "attention" | "archived">(
-    "all",
-  );
+  const [filter, setFilter] = useState<"all" | "attention" | "archived">("all");
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
@@ -260,8 +258,8 @@ export function WhatsAppHub({
                 {filter === "archived" && !query.trim()
                   ? "No archived chats. Archived chats come back when the customer writes again."
                   : data.conversations.length
-                  ? "No chats match."
-                  : "No conversations yet. Chats appear here when someone messages your automated WhatsApp."}
+                    ? "No chats match."
+                    : "No conversations yet. Chats appear here when someone messages your automated WhatsApp."}
               </li>
             )}
           </ul>
@@ -494,7 +492,17 @@ function ConversationPane({
 
       {chat.approval && (
         <div className="space-y-2 border-b border-amber-500/40 bg-amber-500/5 p-3">
-          <p className="text-sm font-semibold">Reply waiting for your approval</p>
+          <p className="text-sm font-semibold">
+            Reply waiting for your approval
+          </p>
+          {chat.approval.imageId && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={`/api/whatsapp/reference-images/${encodeURIComponent(chat.approval.imageId)}/file`}
+              alt="Reference image attached to this reply"
+              className="max-h-56 w-auto rounded-md border bg-background object-contain p-1"
+            />
+          )}
           <p className="whitespace-pre-wrap rounded-md border bg-background p-2 text-sm">
             {chat.approval.text || "The draft text is unavailable."}
           </p>

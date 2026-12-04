@@ -19,6 +19,20 @@ import {
   whatsappRunReplyConfig,
 } from "@/lib/whatsapp-reply-policy";
 import { filterToolsByRunPolicy } from "@/lib/agent-tool-policy";
+import { runRepository } from "@/lib/repositories/run-repository";
+import { whatsappReferenceImageRepository } from "@/lib/repositories/whatsapp-reference-image-repository";
+
+/** A reference image the owner uploaded to this run's automation. */
+function runReferenceImage(runId: string, imageId: string) {
+  const automationId = runRepository.getRun(runId)?.automationId;
+  const image = whatsappReferenceImageRepository.get(imageId);
+  const file = whatsappReferenceImageRepository.file(imageId);
+  if (!automationId || !image || !file || image.automationId !== automationId)
+    throw new Error(
+      "Unknown imageId. Use only the reference images listed in your instructions.",
+    );
+  return { ...image, data: file.data };
+}
 
 const chatId = z
   .string()
@@ -225,23 +239,44 @@ export async function handleWhatsAppMcpRequest(
               .describe("The exact WhatsApp sending account."),
             chatId,
             text: z.string().min(1).max(10000),
+            imageId: z
+              .string()
+              .uuid()
+              .optional()
+              .describe(
+                "Optional owner reference image to attach; the text becomes its caption. Only ids listed in your instructions.",
+              ),
           },
         },
         (args) =>
           execute(tool.key, async () => {
             // No automatic retries: a timeout may mean that WhatsApp already sent it.
             let managed = false;
+            const image = args.imageId
+              ? runReferenceImage(runId, args.imageId)
+              : null;
             try {
               const sent = pick(
                 await wahaRequest(
-                  "/api/sendText",
+                  image ? "/api/sendImage" : "/api/sendText",
                   "POST",
-                  {
-                    session: whatsappSession,
-                    chatId: args.chatId,
-                    text: args.text,
-                    linkPreview: false,
-                  },
+                  image
+                    ? {
+                        session: whatsappSession,
+                        chatId: args.chatId,
+                        caption: args.text,
+                        file: {
+                          mimetype: image.mimetype,
+                          filename: `${image.name.replace(/[^\w.-]+/g, "-").slice(0, 60) || "image"}.${image.mimetype.split("/")[1]}`,
+                          data: image.data.toString("base64"),
+                        },
+                      }
+                    : {
+                        session: whatsappSession,
+                        chatId: args.chatId,
+                        text: args.text,
+                        linkPreview: false,
+                      },
                   () => {
                     const latest = access();
                     if (
