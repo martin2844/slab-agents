@@ -121,3 +121,18 @@ Run the migration before starting this version. Message IDs are retained for
 durable replay protection; the local workspace database and its backups contain
 conversation text. No provider API keys or raw engine payloads are stored with
 incoming messages.
+
+## Clasificar purchase support
+
+Enable the purchase workflow only on the customer support automation by setting
+`CLASIFICAR_SUPPORT_AUTOMATION_ID` and `CLASIFICAR_SUPPORT_IMAGE_ID` in the
+slab-agents service. The image must belong to that automation. Configure the
+same dedicated `CLASIFICAR_WHATSAPP_SUPPORT_SECRET` (at least 32 characters)
+on slab-agents and the Clasificar frontend server.
+
+The customer authorizes one purchase for 15 minutes at
+`https://clasific.ar/account/soporte` using the code from their conversation.
+The lookup uses the active WhatsApp account, chat and automation. The endpoint
+returns purchase and add-on states only. Removing the automation ID disables
+the integration. Human handoff pauses that conversation until an operator
+resumes it in the WhatsApp hub.

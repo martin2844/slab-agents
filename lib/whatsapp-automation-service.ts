@@ -6,6 +6,7 @@ import { whatsappTurnInstructions } from "@/lib/whatsapp-guardrails";
 import { sendOverdueWhatsAppReviews } from "@/lib/whatsapp-review-fallback";
 import { processPendingWhatsAppMedia } from "@/lib/whatsapp-media";
 import { whatsappReferenceImageInstructions } from "@/lib/whatsapp-reference-images";
+import { supportInstructions } from "@/lib/integrations/clasificar-support";
 
 const state = globalThis as unknown as { slabWhatsAppTickBusy?: boolean };
 export async function tickWhatsAppAutomations(clock = new Date()) {
@@ -41,6 +42,7 @@ export async function tickWhatsAppAutomations(clock = new Date()) {
               chatId,
             ),
             whatsappReferenceImageInstructions(automation.id),
+            supportInstructions(automation.id),
           ]
             .filter(Boolean)
             .join("\n\n"),
