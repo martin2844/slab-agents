@@ -331,6 +331,22 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
           JSON.parse(lookup.content[0].text).imageId,
           settingsImage.id,
         );
+        const { encryptLocalSecret } = await import("../lib/secrets.ts");
+        const { settingsRepository } =
+          await import("../lib/repositories/settings-repository.ts");
+        settingsRepository.set(
+          "clasificar_whatsapp_support",
+          encryptLocalSecret(
+            JSON.stringify({
+              automationId: automation.id,
+              imageId: settingsImage.id,
+              secret: process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET,
+            }),
+          ),
+        );
+        delete process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID;
+        delete process.env.CLASIFICAR_SUPPORT_IMAGE_ID;
+        delete process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET;
         const reply = await mcp(run, {
           account,
           chatId,
@@ -340,7 +356,11 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
         assert.equal(sent.at(-1).route, "/api/sendImage");
         finish(run);
         const next = turn();
-        const offer = await mcp(next, { account, chatId, text: "Ahora te devolvemos el dinero." });
+        const offer = await mcp(next, {
+          account,
+          chatId,
+          text: "Ahora te devolvemos el dinero.",
+        });
         assert.equal(offer.isError, true);
         const { supportHandoff } =
           await import("../lib/integrations/clasificar-support.ts");
@@ -360,6 +380,9 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
         );
         finish(next);
       } finally {
+        db.prepare(
+          "DELETE FROM settings WHERE key='clasificar_whatsapp_support'",
+        ).run();
         delete process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID;
         delete process.env.CLASIFICAR_SUPPORT_IMAGE_ID;
         delete process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET;

@@ -23,6 +23,7 @@ import { runRepository } from "@/lib/repositories/run-repository";
 import { whatsappReferenceImageRepository } from "@/lib/repositories/whatsapp-reference-image-repository";
 import {
   clasificarSupportEnabled,
+  clasificarSupportImageId,
   consultClasificar,
   supportHandoff,
   supportImageEvent,
@@ -238,7 +239,7 @@ export async function handleWhatsAppMcpRequest(
                 purchase.status === "verified" &&
                 purchase.domain === "not_included"
               ) {
-                const imageId = process.env.CLASIFICAR_SUPPORT_IMAGE_ID;
+                const imageId = clasificarSupportImageId();
                 if (
                   !imageId ||
                   whatsappReferenceImageRepository.get(imageId)
@@ -322,7 +323,7 @@ export async function handleWhatsAppMcpRequest(
               !handoff &&
               runRepository.hasRunEvent(runId, supportImageEvent)
             ) {
-              const requiredId = process.env.CLASIFICAR_SUPPORT_IMAGE_ID;
+              const requiredId = clasificarSupportImageId();
               if (!requiredId || (imageId && imageId !== requiredId))
                 throw new Error(
                   "Use the checkout imageId returned by the purchase lookup.",

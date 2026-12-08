@@ -1,6 +1,31 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import { z } from "zod";
+import { settingsRepository } from "@/lib/repositories/settings-repository";
+import { decryptLocalSecret } from "@/lib/secrets";
+
+const configSchema = z.object({
+  automationId: z.string().uuid(),
+  imageId: z.string().uuid(),
+  secret: z.string().min(32),
+});
+
+function supportConfig() {
+  if (process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID) {
+    return configSchema.safeParse({
+      automationId: process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID,
+      imageId: process.env.CLASIFICAR_SUPPORT_IMAGE_ID,
+      secret: process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET,
+    }).data;
+  }
+  const stored = settingsRepository.get("clasificar_whatsapp_support");
+  if (!stored) return undefined;
+  try {
+    return configSchema.safeParse(JSON.parse(decryptLocalSecret(stored))).data;
+  } catch {
+    return undefined;
+  }
+}
 
 export const supportHandoff =
   "Voy a pasar tu caso al equipo de Clasificar para que lo revise una persona.";
@@ -21,9 +46,12 @@ const statusSchema = z.discriminatedUnion("status", [
 
 export function clasificarSupportEnabled(automationId?: string | null) {
   return Boolean(
-    automationId &&
-    automationId === process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID,
+    automationId && automationId === supportConfig()?.automationId,
   );
+}
+
+export function clasificarSupportImageId() {
+  return supportConfig()?.imageId;
 }
 
 export function supportInstructions(automationId: string) {
@@ -39,7 +67,7 @@ export async function consultClasificar(
   chatId: string,
   reset: boolean,
 ) {
-  const secret = process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET;
+  const secret = supportConfig()?.secret;
   if (!clasificarSupportEnabled(automationId) || !secret || secret.length < 32)
     throw new Error("Clasificar support unavailable; request human attention.");
   const chat = createHmac("sha256", secret)

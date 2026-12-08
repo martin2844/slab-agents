@@ -130,6 +130,12 @@ slab-agents service. The image must belong to that automation. Configure the
 same dedicated `CLASIFICAR_WHATSAPP_SUPPORT_SECRET` (at least 32 characters)
 on slab-agents and the Clasificar frontend server.
 
+Persistent installations can instead keep the Slab configuration in the
+`clasificar_whatsapp_support` setting, encrypted with the existing local
+secret key. The decrypted object has `automationId`, `imageId` and `secret`.
+This survives container replacement and stack configuration regeneration.
+Explicit environment configuration takes precedence.
+
 The customer authorizes one purchase for 15 minutes at
 `https://clasific.ar/account/soporte` using the code from their conversation.
 The lookup uses the active WhatsApp account, chat and automation. The endpoint
