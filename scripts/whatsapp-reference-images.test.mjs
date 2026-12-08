@@ -105,6 +105,16 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const route = new URL(url).pathname;
+    if (route === "/api/support/whatsapp") {
+      const payload = JSON.parse(init.body);
+      assert.deepEqual(Object.keys(payload).sort(), ["chat", "reset"]);
+      assert.match(payload.chat, /^[a-f0-9]{64}$/);
+      return Response.json({
+        status: "verified",
+        report: "available",
+        domain: "not_included",
+      });
+    }
     if (route === "/api/sessions/default")
       return Response.json({ status: "WORKING", me: { id: account } });
     if (route === "/api/sendImage" || route === "/api/sendText") {
@@ -117,7 +127,7 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
     globalThis.fetch = originalFetch;
     db.close();
   });
-  async function mcp(run, args) {
+  async function mcp(run, args, tool = "whatsapp_send_text") {
     const server = service.getAgentCustomIntegrationsMcp(agent.id, run.id)[0]
       .server;
     const response = await handleWhatsAppMcpRequest(
@@ -132,7 +142,7 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
           jsonrpc: "2.0",
           id: 1,
           method: "tools/call",
-          params: { name: "whatsapp_send_text", arguments: args },
+          params: { name: tool, arguments: args },
         }),
       }),
       integration.id,
@@ -297,4 +307,86 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
       );
     finish(run);
   });
+
+  await t.test(
+    "verified purchase attaches checkout image; handoff pauses this chat",
+    async () => {
+      process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID = automation.id;
+      process.env.CLASIFICAR_SUPPORT_IMAGE_ID = settingsImage.id;
+      process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET = "x".repeat(32);
+      try {
+        const run = turn();
+        const wrong = await mcp(
+          run,
+          { chatId: "34622222222@c.us", purchaseSupport: "consult" },
+          "whatsapp_get_messages",
+        );
+        assert.equal(wrong.isError, true);
+        const lookup = await mcp(
+          run,
+          { chatId, purchaseSupport: "consult" },
+          "whatsapp_get_messages",
+        );
+        assert.equal(
+          JSON.parse(lookup.content[0].text).imageId,
+          settingsImage.id,
+        );
+        const { encryptLocalSecret } = await import("../lib/secrets.ts");
+        const { settingsRepository } =
+          await import("../lib/repositories/settings-repository.ts");
+        settingsRepository.set(
+          "clasificar_whatsapp_support",
+          encryptLocalSecret(
+            JSON.stringify({
+              automationId: automation.id,
+              imageId: settingsImage.id,
+              secret: process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET,
+            }),
+          ),
+        );
+        delete process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID;
+        delete process.env.CLASIFICAR_SUPPORT_IMAGE_ID;
+        delete process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET;
+        const reply = await mcp(run, {
+          account,
+          chatId,
+          text: "Te muestro dónde se agrega el informe de dominio.",
+        });
+        assert.equal(reply.isError, undefined, JSON.stringify(reply));
+        assert.equal(sent.at(-1).route, "/api/sendImage");
+        finish(run);
+        const next = turn();
+        const offer = await mcp(next, {
+          account,
+          chatId,
+          text: "Ahora te devolvemos el dinero.",
+        });
+        assert.equal(offer.isError, true);
+        const { supportHandoff } =
+          await import("../lib/integrations/clasificar-support.ts");
+        const handoff = await mcp(next, {
+          account,
+          chatId,
+          text: supportHandoff,
+        });
+        assert.equal(handoff.isError, undefined, JSON.stringify(handoff));
+        assert.equal(
+          db
+            .prepare(
+              "select paused from whatsapp_conversations where account=? and chat_id=?",
+            )
+            .get(account, chatId).paused,
+          1,
+        );
+        finish(next);
+      } finally {
+        db.prepare(
+          "DELETE FROM settings WHERE key='clasificar_whatsapp_support'",
+        ).run();
+        delete process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID;
+        delete process.env.CLASIFICAR_SUPPORT_IMAGE_ID;
+        delete process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET;
+      }
+    },
+  );
 });

@@ -471,13 +471,24 @@ export const whatsappAutomationRepository = {
       return true;
     });
   },
-  finishReply(runId: string, messageId: string | null, succeeded: boolean) {
+  finishReply(
+    runId: string,
+    messageId: string | null,
+    succeeded: boolean,
+    handoff = false,
+  ) {
     withImmediateTransaction(() => {
       if (!receipt(runId)) return;
       db.prepare(
         "UPDATE whatsapp_reply_receipts SET status=?,message_id=? WHERE run_id=?",
       ).run(succeeded ? "sent" : "uncertain", messageId, runId);
       const current = batch(runId)!;
+      if (succeeded && handoff)
+        pause(
+          current.account,
+          current.chat_id,
+          "Vera derivó este reclamo al equipo de Clasificar.",
+        );
       if (!succeeded)
         pause(
           current.account,
