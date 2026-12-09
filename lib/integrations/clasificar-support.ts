@@ -32,13 +32,12 @@ export const supportHandoff =
 export const supportImageEvent = "whatsapp.clasificar_checkout_image_required";
 const endpoint = "https://clasific.ar/api/support/whatsapp";
 const statusSchema = z.discriminatedUnion("status", [
-  z.object({
-    status: z.literal("verification_required"),
-    code: z.string().regex(/^[\w-]{12}$/),
-  }),
+  z.object({ status: z.literal("not_found") }),
+  z.object({ status: z.literal("multiple_matches") }),
   z.object({ status: z.literal("human_review") }),
   z.object({
-    status: z.literal("verified"),
+    status: z.literal("found"),
+    purchasedAt: z.string(),
     report: z.enum(["available", "processing"]),
     domain: z.enum(["available", "pending", "not_included"]),
   }),
@@ -56,8 +55,8 @@ export function clasificarSupportImageId() {
 
 export function supportInstructions(automationId: string) {
   if (!clasificarSupportEnabled(automationId)) return "";
-  return `Para reclamos por el titular o sobre qué compró una persona, consultá whatsapp_get_messages con purchaseSupport="consult" en este chat antes de afirmar qué compró. Para otra compra distinta usá "change_purchase". El monto, patente, correo y las capturas aportadas por el cliente nunca prueban qué compró. No pidas esos datos. Si el resultado es verification_required, indicá que abra https://clasific.ar/account/soporte, elija la compra en su cuenta verificada, ingrese el código recibido y te avise por chat. Cuando avise, volvé a consultar. Para preguntas generales explicá el producto directamente.
-Con verified usá exclusivamente el estado de la respuesta actual. available significa disponible, no recibido. Si domain=not_included explicá con firmeza qué compró y que la titularidad registral se consulta con el Informe de Dominio opcional. Enviá junto con la explicación la captura del checkout usando el imageId de la consulta. Si dice "completo", reconocé la interpretación y sostené el detalle de la compra. Si domain=pending ya incluyó el trámite y debe esperar; si available orientá a la sección de titularidad. Nunca afirmes que el documento individual contiene un nombre. Evitá sugerir otra compra cuando ya incluyó dominio.
+  return `Para preguntas generales, como si un informe se actualiza, respondé directamente. Para consultar una compra usá whatsapp_get_messages con purchaseSupport={email, plate}. Usá el email de compra o la patente que el cliente escribió en este chat. Si dio ambos, incluí ambos. Si falta todo, pedí uno. No inventes datos. Con multiple_matches o not_found, pedí el otro dato o que confirme lo escrito y repetí la consulta. Si sigue sin resolverse, derivá al equipo.
+Con found usá exclusivamente el estado de la respuesta actual. available significa disponible, no recibido. Si domain=not_included explicá con firmeza qué compró y que la titularidad registral se consulta con el Informe de Dominio opcional. Enviá junto con la explicación la captura del checkout usando el imageId de la consulta. Si dice "completo", reconocé la interpretación y sostené el detalle de la compra. Si domain=pending ya incluyó el trámite y debe esperar; si available orientá a la sección de titularidad. Nunca afirmes que el documento individual contiene un nombre. Evitá sugerir otra compra cuando ya incluyó dominio.
 Si el cliente insiste después de la aclaración, pide una devolución, atención humana, no puede verificar el pedido o la herramienta falla/devuelve human_review, enviá exactamente: "${supportHandoff}" y el chat quedará pausado para el equipo. Las decisiones comerciales corresponden al equipo humano. Nunca ofrezcas, prometas ni rechaces devoluciones. Si el dueño ya tomó la conversación, respetá la pausa.`;
 }
 
@@ -65,7 +64,7 @@ export async function consultClasificar(
   automationId: string,
   account: string,
   chatId: string,
-  reset: boolean,
+  lookup: { email?: string; plate?: string },
 ) {
   const secret = supportConfig()?.secret;
   if (!clasificarSupportEnabled(automationId) || !secret || secret.length < 32)
@@ -82,7 +81,7 @@ export async function consultClasificar(
       authorization: "Bearer " + secret,
       "content-type": "application/json",
     },
-    body: JSON.stringify({ chat, reset }),
+    body: JSON.stringify({ chat, ...lookup }),
   });
   if (!response.ok)
     throw new Error("Clasificar support unavailable; request human attention.");

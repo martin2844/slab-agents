@@ -107,10 +107,12 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
     const route = new URL(url).pathname;
     if (route === "/api/support/whatsapp") {
       const payload = JSON.parse(init.body);
-      assert.deepEqual(Object.keys(payload).sort(), ["chat", "reset"]);
+      assert.deepEqual(Object.keys(payload).sort(), ["chat", "plate"]);
+      assert.equal(payload.plate, "AB123CD");
       assert.match(payload.chat, /^[a-f0-9]{64}$/);
       return Response.json({
-        status: "verified",
+        status: "found",
+        purchasedAt: "2026-12-01",
         report: "available",
         domain: "not_included",
       });
@@ -318,13 +320,21 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
         const run = turn();
         const wrong = await mcp(
           run,
-          { chatId: "34622222222@c.us", purchaseSupport: "consult" },
+          { chatId: "34622222222@c.us", purchaseSupport: { plate: "AB123CD" } },
           "whatsapp_get_messages",
         );
         assert.equal(wrong.isError, true);
+        const sentBefore = sent.length;
+        const obsolete = await mcp(run, {
+          account,
+          chatId,
+          text: "Ingresá a https://clasific.ar/account/soporte",
+        });
+        assert.equal(obsolete.isError, true);
+        assert.equal(sent.length, sentBefore);
         const lookup = await mcp(
           run,
-          { chatId, purchaseSupport: "consult" },
+          { chatId, purchaseSupport: { plate: "AB123CD" } },
           "whatsapp_get_messages",
         );
         assert.equal(

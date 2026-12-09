@@ -136,9 +136,9 @@ secret key. The decrypted object has `automationId`, `imageId` and `secret`.
 This survives container replacement and stack configuration regeneration.
 Explicit environment configuration takes precedence.
 
-The customer authorizes one purchase for 15 minutes at
-`https://clasific.ar/account/soporte` using the code from their conversation.
-The lookup uses the active WhatsApp account, chat and automation. The endpoint
-returns purchase and add-on states only. Removing the automation ID disables
+Vera uses the active chat's whatsapp_get_messages tool with purchaseSupport containing
+the purchase email, license plate, or both. Both filters must match when supplied
+together. A unique match returns the purchase date and the report and domain
+add-on states. Ambiguous results require clarification in chat. Removing the automation ID disables
 the integration. Human handoff pauses that conversation until an operator
 resumes it in the WhatsApp hub.

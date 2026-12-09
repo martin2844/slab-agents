@@ -210,7 +210,11 @@ export async function handleWhatsAppMcpRequest(
             ...(supportEnabled
               ? {
                   purchaseSupport: z
-                    .enum(["consult", "change_purchase"])
+                    .object({
+                      email: z.string().trim().email().max(254).optional(),
+                      plate: z.string().trim().min(1).max(20).optional(),
+                    })
+                    .refine((input) => Boolean(input.email || input.plate))
                     .optional(),
                 }
               : {}),
@@ -228,7 +232,7 @@ export async function handleWhatsAppMcpRequest(
                 turn.automation_id,
                 account,
                 turn.chat_id,
-                args.purchaseSupport === "change_purchase",
+                args.purchaseSupport,
               );
               whatsappAutomationRepository.assertRun(
                 runId,
@@ -236,7 +240,7 @@ export async function handleWhatsAppMcpRequest(
                 args.chatId,
               );
               if (
-                purchase.status === "verified" &&
+                purchase.status === "found" &&
                 purchase.domain === "not_included"
               ) {
                 const imageId = clasificarSupportImageId();
@@ -306,6 +310,14 @@ export async function handleWhatsAppMcpRequest(
         (args) =>
           execute(tool.key, async () => {
             // No automatic retries: a timeout may mean that WhatsApp already sent it.
+            if (
+              supportEnabled &&
+              /clasific\.ar\/account\/soporte/i.test(args.text)
+            ) {
+              throw new Error(
+                "Consultá la compra por email o patente dentro de este chat.",
+              );
+            }
             let managed = false;
             const handoff = supportEnabled && args.text === supportHandoff;
             if (
