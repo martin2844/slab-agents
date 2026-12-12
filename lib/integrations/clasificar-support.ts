@@ -8,6 +8,7 @@ const configSchema = z.object({
   automationId: z.string().uuid(),
   imageId: z.string().uuid(),
   secret: z.string().min(32),
+  emailAutomationIds: z.array(z.string().uuid()).default([]),
 });
 
 function supportConfig() {
@@ -16,6 +17,10 @@ function supportConfig() {
       automationId: process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID,
       imageId: process.env.CLASIFICAR_SUPPORT_IMAGE_ID,
       secret: process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET,
+      emailAutomationIds:
+        process.env.CLASIFICAR_SUPPORT_EMAIL_AUTOMATION_IDS?.split(",")
+          .map((id) => id.trim())
+          .filter(Boolean),
     }).data;
   }
   const stored = settingsRepository.get("clasificar_whatsapp_support");
@@ -69,8 +74,58 @@ export async function consultClasificar(
   const secret = supportConfig()?.secret;
   if (!clasificarSupportEnabled(automationId) || !secret || secret.length < 32)
     throw new Error("Clasificar support unavailable; request human attention.");
+  return requestPurchaseStatus(secret, [automationId, account, chatId], lookup);
+}
+
+export function clasificarEmailSupportEnabled(automationId?: string | null) {
+  return Boolean(
+    automationId && supportConfig()?.emailAutomationIds.includes(automationId),
+  );
+}
+
+export function clasificarSupportChannels(
+  trigger: string,
+  automationId?: string | null,
+) {
+  return {
+    email: !(trigger === "whatsapp" && clasificarSupportEnabled(automationId)),
+    whatsapp: !(
+      trigger === "email" && clasificarEmailSupportEnabled(automationId)
+    ),
+  };
+}
+
+/** Email lookups always use the source message's sender, never an address from its body. */
+export async function consultClasificarEmail(
+  automationId: string,
+  accountId: string,
+  messageId: string,
+  senderAddress: string,
+) {
+  const config = supportConfig();
+  if (!config?.emailAutomationIds.includes(automationId))
+    throw new Error("Clasificar email support unavailable.");
+  const email = z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email()
+    .max(254)
+    .parse(senderAddress);
+  return requestPurchaseStatus(
+    config.secret,
+    ["email", automationId, accountId, messageId],
+    { email },
+  );
+}
+
+async function requestPurchaseStatus(
+  secret: string,
+  scope: string[],
+  lookup: { email?: string; plate?: string },
+) {
   const chat = createHmac("sha256", secret)
-    .update(JSON.stringify([automationId, account, chatId]))
+    .update(JSON.stringify(scope))
     .digest("hex");
   const response = await fetch(endpoint, {
     method: "POST",

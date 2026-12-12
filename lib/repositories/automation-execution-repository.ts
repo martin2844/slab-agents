@@ -71,6 +71,17 @@ const terminalExecutionStatuses: AutomationExecutionStatus[] = [
 ];
 
 export const automationExecutionRepository = {
+  getForRun(runId: string) {
+    const row = db
+      .prepare(
+        `SELECT e.* FROM automation_executions e
+         JOIN automation_step_executions s ON s.execution_id=e.id
+         WHERE s.run_id=?`,
+      )
+      .get(runId) as Row | undefined;
+    return row ? mapExecution(row) : null;
+  },
+
   getExecution(id: string) {
     const row = db
       .prepare("SELECT * FROM automation_executions WHERE id=?")

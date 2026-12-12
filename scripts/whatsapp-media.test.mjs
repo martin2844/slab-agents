@@ -202,7 +202,8 @@ test("received voice notes and images reach the agent as text", async (t) => {
       // Quiet time has passed, but the turn waits for pending media.
       assert.equal(turns.claimDue(create, later(20_000)).length, 0);
       await media.processPendingWhatsAppMedia();
-      assert.deepEqual(openaiCalls, [
+      // Both APIs must be called; attachment processing order is not guaranteed.
+      assert.deepEqual([...openaiCalls].sort(), [
         "/v1/audio/transcriptions",
         "/v1/responses",
       ]);
