@@ -257,11 +257,11 @@ test("email purchase context is sender-bound, scoped and fails without inventing
   const whatsapp = await import("../lib/integrations/whatsapp.ts");
   process.env.SLAB_WAHA_API_KEY_FILE = path.join(directory, "waha-key");
   await writeFile(process.env.SLAB_WAHA_API_KEY_FILE, "test-whatsapp-key");
-  let integration = whatsapp.syncWhatsAppAccount({
+  const integration = whatsapp.syncWhatsAppAccount({
     status: "WORKING",
     me: { id: "34600000000@c.us" },
   });
-  integration = whatsapp.setWhatsAppAccess({
+  whatsapp.setWhatsAppAccess({
     agentId,
     read: true,
     write: "autonomous",
