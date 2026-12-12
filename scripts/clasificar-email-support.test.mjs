@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { register } from "node:module";
@@ -62,7 +62,20 @@ test("email purchase context is sender-bound, scoped and fails without inventing
     `INSERT INTO agent_email_access
     (agent_id,profile_id,profile_name,read_enabled,draft_enabled,send_enabled,send_policy,token_id,token_prefix,token_created_at,created_at,updated_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-  ).run(agentId, "profile", "Vera", 1, 0, 1, "approval_required", "test-token", "test", now, now, now);
+  ).run(
+    agentId,
+    "profile",
+    "Vera",
+    1,
+    0,
+    1,
+    "approval_required",
+    "test-token",
+    "test",
+    now,
+    now,
+    now,
+  );
   db.prepare(
     "INSERT INTO agent_email_accounts (agent_id,account_id) VALUES (?,?)",
   ).run(agentId, "support-mailbox");
@@ -231,4 +244,104 @@ test("email purchase context is sender-bound, scoped and fails without inventing
       email: "customer@example.com",
     }),
   );
+
+  // Inspect the actual Runner payload: mailbox credentials must never reach
+  // WhatsApp turns, and a draft-only email cannot escape via WhatsApp tools.
+  const { startRunnerRun } = await import("../lib/runner.ts");
+  const { agentRepository } =
+    await import("../lib/repositories/agent-repository.ts");
+  const { conversationRepository } =
+    await import("../lib/repositories/conversation-repository.ts");
+  const { storeEmailConnectorToken } =
+    await import("../lib/integrations/email-token-vault.ts");
+  const whatsapp = await import("../lib/integrations/whatsapp.ts");
+  process.env.SLAB_WAHA_API_KEY_FILE = path.join(directory, "waha-key");
+  await writeFile(process.env.SLAB_WAHA_API_KEY_FILE, "test-whatsapp-key");
+  let integration = whatsapp.syncWhatsAppAccount({
+    status: "WORKING",
+    me: { id: "34600000000@c.us" },
+  });
+  integration = whatsapp.setWhatsAppAccess({
+    agentId,
+    read: true,
+    write: "autonomous",
+    expectedVersion: integration.version,
+  });
+  db.prepare(
+    `INSERT INTO email_integrations (id,service_url,status,last_tested_at,created_at,updated_at)
+    VALUES ('email',?,'connected',?,?,?)`,
+  ).run("http://email.test", now, now, now);
+  storeEmailConnectorToken("test-token", "scoped-mailbox-secret");
+  settingsRepository.set("runner_url", "http://runner.test");
+  settingsRepository.set("work_mcp_url", "http://127.0.0.1:9/mcp");
+  settingsRepository.set("docs_mcp_url", "http://127.0.0.1:9/mcp");
+  saveConfig({
+    ...config,
+    automationId: automation.id,
+    emailAutomationIds: [automation.id],
+  });
+  globalThis.fetch = async (url) =>
+    String(url).startsWith("https://clasific.ar/")
+      ? Response.json({
+          status: "found",
+          purchasedAt: now,
+          report: "available",
+          domain: "pending",
+        })
+      : Response.json({}, { status: 404 });
+  const agent = agentRepository.getAgent(agentId);
+  const thread = conversationRepository.createThread(
+    agentId,
+    "Channel boundaries",
+  );
+  const whatsappRun = runRepository.createRun({
+    agentId,
+    automationId: automation.id,
+    trigger: "whatsapp",
+    mode: "task",
+    runInstructions: "Support",
+  });
+  for (const [currentRun, trigger] of [
+    [run, "email"],
+    [whatsappRun, "whatsapp"],
+  ]) {
+    let payload;
+    const runner = await startRunnerRun(
+      {
+        runId: currentRun.id,
+        agent,
+        thread,
+        messages: [],
+        prompt: "Prepare support response",
+        execution: {
+          trigger,
+          mode: "task",
+          issueKey: null,
+          policy: "Only the current channel",
+        },
+      },
+      {
+        fetcher: async (url, init = {}) => {
+          if (String(url).endsWith("/attach"))
+            return Response.json({}, { status: 404 });
+          if (String(url).endsWith("/runs")) {
+            payload = JSON.parse(init.body);
+            return Response.json({ runId: currentRun.id, status: "running" });
+          }
+          throw new Error("Unexpected Runner request");
+        },
+      },
+    );
+    await runner.contextProfile;
+    assert.equal(
+      payload.mcpServers.some((s) => s.name === "email"),
+      trigger === "email",
+    );
+    assert.equal(
+      payload.mcpServers.some((s) => s.name.startsWith("whatsapp_")),
+      trigger === "whatsapp",
+    );
+    if (trigger === "whatsapp")
+      assert.doesNotMatch(JSON.stringify(payload), /scoped-mailbox-secret/);
+  }
 });

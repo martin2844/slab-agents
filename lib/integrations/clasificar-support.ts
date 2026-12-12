@@ -83,6 +83,18 @@ export function clasificarEmailSupportEnabled(automationId?: string | null) {
   );
 }
 
+export function clasificarSupportChannels(
+  trigger: string,
+  automationId?: string | null,
+) {
+  return {
+    email: !(trigger === "whatsapp" && clasificarSupportEnabled(automationId)),
+    whatsapp: !(
+      trigger === "email" && clasificarEmailSupportEnabled(automationId)
+    ),
+  };
+}
+
 /** Email lookups always use the source message's sender, never an address from its body. */
 export async function consultClasificarEmail(
   automationId: string,

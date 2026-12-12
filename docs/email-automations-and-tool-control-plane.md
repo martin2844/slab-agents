@@ -132,6 +132,10 @@ email from the persisted workflow event. It never uses an address supplied in
 the subject, body, or an agent tool argument. The agent must still have read
 access to that mailbox. Only purchase date and report/domain availability reach
 the run; the credential, report contents, owner identity and private URLs do not.
+Configured Clasificar WhatsApp turns do not receive the Email connector, and
+configured B2C email runs do not receive the WhatsApp connector. This keeps new
+mailbox grants out of customer WhatsApp conversations and prevents an email
+drafting run from sending through the other channel.
 Missing, ambiguous, refunded or unavailable purchases require clarification or
 human review. Lookup results are recorded as `email.clasificar_purchase_checked`.
 

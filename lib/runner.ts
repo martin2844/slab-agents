@@ -18,6 +18,8 @@ import {
 } from "@/lib/integrations/catalog";
 import { getAgentEmailMcp } from "@/lib/integrations/email-service";
 import { clasificarEmailSupportContext } from "@/lib/integrations/clasificar-email-support";
+import { clasificarSupportChannels } from "@/lib/integrations/clasificar-support";
+import { runRepository } from "@/lib/repositories/run-repository";
 import { getAgentCalendarIntegrationsMcp } from "@/lib/integrations/calendar-service";
 import { getAgentGoogleDataIntegrationsMcp } from "@/lib/integrations/google-data-service";
 import {
@@ -505,10 +507,16 @@ export async function startRunnerRun(
   );
   const posthogMcp = getAgentPostHogMcp(input.agent.id);
   const lemonSqueezyMcp = getAgentLemonSqueezyMcp(input.agent.id);
-  const emailMcp = getAgentEmailMcp(input.agent.id);
+  const supportChannels = clasificarSupportChannels(
+    input.execution.trigger,
+    runRepository.getRun(input.controlPlaneRunId ?? input.runId)?.automationId,
+  );
+  const emailMcp = supportChannels.email ? getAgentEmailMcp(input.agent.id) : null;
   const customIntegrations = getAgentCustomIntegrationsMcp(
     input.agent.id,
     input.controlPlaneRunId ?? input.runId,
+  ).filter(
+    ({ snapshot }) => supportChannels.whatsapp || snapshot.provider !== "whatsapp",
   );
   const customMcpServers = customIntegrations.map(({ server }) => server);
   const calendarIntegrations = getAgentCalendarIntegrationsMcp(
@@ -766,7 +774,9 @@ export async function startRunnerRun(
     {
       key: "integration_instructions",
       label: "Integration instructions",
-      ...measureText([integrationInstructions, emailSupportContext].filter(Boolean).join("\n\n")),
+      ...measureText(
+        [integrationInstructions, emailSupportContext].filter(Boolean).join("\n\n"),
+      ),
     },
     {
       key: "initial_user_input",
