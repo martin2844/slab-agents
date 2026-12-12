@@ -17,6 +17,7 @@ import {
   POSTHOG_AGENT_PROMPT,
 } from "@/lib/integrations/catalog";
 import { getAgentEmailMcp } from "@/lib/integrations/email-service";
+import { clasificarEmailSupportContext } from "@/lib/integrations/clasificar-email-support";
 import { getAgentCalendarIntegrationsMcp } from "@/lib/integrations/calendar-service";
 import { getAgentGoogleDataIntegrationsMcp } from "@/lib/integrations/google-data-service";
 import {
@@ -697,6 +698,12 @@ export async function startRunnerRun(
       ? [GOOGLE_DATA_AGENT_PROMPT]
       : []),
   ].join("\n\n");
+  const emailSupportContext =
+    input.execution.trigger === "email" &&
+    emailMcp &&
+    availableServerNames.has(emailMcp.name)
+      ? await clasificarEmailSupportContext(policyRunId, input.agent.id)
+      : "";
   const instructionParts = [
     input.agent.instructions,
     workInstructions,
@@ -708,6 +715,7 @@ export async function startRunnerRun(
     input.execution.policy,
     ...(input.memory?.context ? [input.memory.context] : []),
     ...(integrationInstructions ? [integrationInstructions] : []),
+    ...(emailSupportContext ? [emailSupportContext] : []),
     ...(controlServer ? [AUTONOMY_AGENT_INSTRUCTIONS] : []),
   ];
   const combinedInstructions = instructionParts.join("\n\n");
@@ -758,7 +766,7 @@ export async function startRunnerRun(
     {
       key: "integration_instructions",
       label: "Integration instructions",
-      ...measureText(integrationInstructions),
+      ...measureText([integrationInstructions, emailSupportContext].filter(Boolean).join("\n\n")),
     },
     {
       key: "initial_user_input",

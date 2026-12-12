@@ -119,6 +119,31 @@ event must remain below 32 KiB before it is persisted or added to a Run prompt.
 Message bodies are never stored in the automation occurrence. The agent reads
 the body through its scoped Email MCP profile after the Run starts.
 
+## Clasificar B2C purchase context
+
+Clasificar can reuse its private purchase-status endpoint for selected inbound
+email automations. Add their IDs to `emailAutomationIds` in the encrypted
+`clasificar_whatsapp_support` setting (or the comma-separated
+`CLASIFICAR_SUPPORT_EMAIL_AUTOMATION_IDS` when using environment configuration).
+Existing WhatsApp configuration remains valid without this optional list.
+
+Before a permitted email run starts, SLAB looks up the original message sender's
+email from the persisted workflow event. It never uses an address supplied in
+the subject, body, or an agent tool argument. The agent must still have read
+access to that mailbox. Only purchase date and report/domain availability reach
+the run; the credential, report contents, owner identity and private URLs do not.
+Missing, ambiguous, refunded or unavailable purchases require clarification or
+human review. Lookup results are recorded as `email.clasificar_purchase_checked`.
+
+For human-approved B2C support, use a final `draft_reply` step and keep the agent's
+send policy at `approval_required`. The reply is proposed in the SLAB conversation;
+it is not a provider draft or a pending send. The operator can review it there,
+request changes, then explicitly ask Vera to reply. The subsequent send still
+requires tool approval. Proton Bridge does not support provider drafts. Configure
+one inbound workflow per mailbox, using `recipientAddress` when an address such
+as `hola@clasific.ar` lands in a shared/catch-all mailbox. Only new arrivals are
+processed; enabling the workflows does not replay previously answered messages.
+
 ## Operator checklist
 
 Before enabling an Email automation:
