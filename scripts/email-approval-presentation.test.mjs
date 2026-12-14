@@ -14,7 +14,7 @@ test("email approvals contain explicit sender, recipients, subject, and body", (
     message: 'Allow the email MCP server to run tool "email_send"?',
     toolArguments: {
       accountId: "account-1",
-      expectedFrom: "clara@clasific.ar",
+      expectedFrom: "clara@example.com",
       to: ["buyer@example.com"],
       cc: ["ops@example.com"],
       subject: "Follow-up",
@@ -25,11 +25,11 @@ test("email approvals contain explicit sender, recipients, subject, and body", (
 
   assert.equal(
     result.command,
-    "Send email as clara@clasific.ar to buyer@example.com",
+    "Send email as clara@example.com to buyer@example.com",
   );
   assert.deepEqual(result.details.emailAction, {
     kind: "send",
-    from: "clara@clasific.ar",
+    from: "clara@example.com",
     to: ["buyer@example.com"],
     cc: ["ops@example.com"],
     bcc: [],
@@ -55,7 +55,7 @@ test("email replies without an exact recipient and subject fail closed", () => {
     server: "email",
     tool: "email_reply",
     toolArguments: {
-      expectedFrom: "clara@clasific.ar",
+      expectedFrom: "clara@example.com",
       text: "Reply body",
     },
   });
@@ -68,7 +68,7 @@ test("email approval presents the complete bounded body", () => {
     server: "email",
     tool: "email_send",
     toolArguments: {
-      expectedFrom: "clara@clasific.ar",
+      expectedFrom: "clara@example.com",
       to: ["buyer@example.com"],
       subject: "Full body",
       text: body,
@@ -95,5 +95,8 @@ test("non-email approvals keep their provider message", () => {
 test("Runs never hides approvable email recipients or body behind compact mode", async () => {
   const source = await readFile("components/runs-view.tsx", "utf8");
   assert.match(source, /<ApprovalActionDetails approval=\{approval\} \/>/);
-  assert.doesNotMatch(source, /ApprovalActionDetails approval=\{approval\} compact/);
+  assert.doesNotMatch(
+    source,
+    /ApprovalActionDetails approval=\{approval\} compact/,
+  );
 });

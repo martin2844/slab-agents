@@ -17,10 +17,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { discoverMcpTools } from "@/lib/mcp/client";
-import {
-  LEMONSQUEEZY_TOOLS,
-  POSTHOG_TOOLS,
-} from "@/lib/integrations/catalog";
+import { LEMONSQUEEZY_TOOLS, POSTHOG_TOOLS } from "@/lib/integrations/catalog";
 import { testLemonSqueezyConnection } from "@/lib/integrations/lemonsqueezy";
 import {
   canReuseHttpCredential,
@@ -38,11 +35,14 @@ import { decryptLocalSecret, encryptLocalSecret } from "@/lib/secrets";
 import type {
   Integration,
   IntegrationAuthType,
+  IntegrationHttpMethod,
   IntegrationHttpOperation,
   IntegrationOperationParameter,
+  IntegrationParameterSource,
   IntegrationMcpTool,
   IntegrationTool,
 } from "@/lib/types";
+import { parameterContractProblem } from "@/lib/integrations/http-manifest";
 import { compileMcpInputSchema } from "@/lib/integrations/json-schema";
 import {
   normalizeIntegrationSlug,
@@ -158,9 +158,17 @@ function readCustomCredentials(record: IntegrationRecord): CustomCredentials {
   return { mcpToken: parsed.mcpToken, authSecret: parsed.authSecret };
 }
 
-function normalizeHttpMethod(method: string) {
+function normalizeHttpMethod(method: string): IntegrationHttpMethod {
   const normalized = method.toUpperCase().trim();
-  return normalized === "HEAD" ? "HEAD" : "GET";
+  return normalized === "HEAD" || normalized === "POST" ? normalized : "GET";
+}
+
+function normalizeParameterSource(
+  source: unknown,
+): IntegrationParameterSource | undefined {
+  return source === "conversation_ref" || source === "trigger_sender_email"
+    ? source
+    : undefined;
 }
 
 function normalizeParameterType(
@@ -185,7 +193,7 @@ function sanitizeParameters(
     Partial<
       Pick<
         IntegrationOperationParameter,
-        "name" | "location" | "type" | "required" | "description"
+        "name" | "location" | "type" | "required" | "description" | "source"
       >
     >
   >,
@@ -199,7 +207,11 @@ function sanitizeParameters(
     if (!name) continue;
     if (seen.has(name)) continue;
 
-    const location = parameter.location === "path" ? "path" : "query";
+    const location =
+      parameter.location === "path" || parameter.location === "body"
+        ? parameter.location
+        : "query";
+    const source = normalizeParameterSource(parameter.source);
     result.push({
       name,
       location,
@@ -209,6 +221,7 @@ function sanitizeParameters(
         typeof parameter.description === "string"
           ? parameter.description.trim().slice(0, 240)
           : undefined,
+      ...(source ? { source } : {}),
     });
     seen.add(name);
   }
@@ -377,13 +390,14 @@ type CustomHttpOperationInput = {
   key: string;
   name: string;
   description?: string;
-  method?: "GET" | "HEAD";
+  method?: IntegrationHttpMethod;
+  readOnly?: boolean;
   path: string;
   parameters?: Array<
     Partial<
       Pick<
         IntegrationOperationParameter,
-        "name" | "location" | "type" | "required" | "description"
+        "name" | "location" | "type" | "required" | "description" | "source"
       >
     >
   >;
@@ -425,6 +439,14 @@ function normalizeCustomHttpOperations(
     const path = normalizeHttpOperationPath(raw.path || `/${key}`);
     const parameters = sanitizeParameters(raw.parameters || []);
     assertPathParameters(path, parameters);
+    const method = normalizeHttpMethod(raw.method || "GET");
+    for (const parameter of parameters) {
+      const problem = parameterContractProblem(method, parameter);
+      if (problem)
+        throw new IntegrationConfigurationError(
+          `Operation '${key}': ${problem}`,
+        );
+    }
 
     normalized.push({
       id: raw.id || randomUUID(),
@@ -432,7 +454,8 @@ function normalizeCustomHttpOperations(
       key,
       name: operationName,
       description: (raw.description || "").trim().slice(0, 240),
-      method: normalizeHttpMethod(raw.method || "GET"),
+      method,
+      readOnly: method !== "POST" || raw.readOnly === true,
       path,
       parameters,
       responsePath:
@@ -572,7 +595,9 @@ export async function saveLemonSqueezyIntegration(input: {
   } catch (error) {
     status = "failed";
     lastError = redactIntegrationText(
-      error instanceof Error ? error.message : "Lemon Squeezy connection failed.",
+      error instanceof Error
+        ? error.message
+        : "Lemon Squeezy connection failed.",
       [apiKey],
     );
   }
@@ -1387,7 +1412,12 @@ export function getAgentCustomIntegrationsMcp(agentId: string, runId: string) {
               ? {
                   approval: {
                     defaultMode: "approve" as McpToolPolicy["defaultMode"],
-                    tools: {} as McpToolPolicy["tools"],
+                    // Operations that change data wait for a person.
+                    tools: Object.fromEntries(
+                      integration.tools
+                        .filter((tool) => !tool.readOnly)
+                        .map((tool) => [tool.key, "prompt" as const]),
+                    ) as McpToolPolicy["tools"],
                   },
                 }
               : {}),

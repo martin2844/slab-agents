@@ -11,7 +11,8 @@ export const integrationOperationSchema = z.object({
   key: z.string().trim().min(1).max(80),
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(240).optional().default(""),
-  method: z.enum(["GET", "HEAD"]).optional().default("GET"),
+  method: z.enum(["GET", "HEAD", "POST"]).optional().default("GET"),
+  readOnly: z.boolean().optional(),
   path: z.string().trim().min(2).max(240),
   responsePath: z.string().trim().max(240).optional(),
   maxResponseBytes: z.coerce.number().int().positive().optional(),
@@ -21,10 +22,13 @@ export const integrationOperationSchema = z.object({
     .array(
       z.object({
         name: z.string().trim().min(1).max(80),
-        location: z.enum(["path", "query"]),
+        location: z.enum(["path", "query", "body"]),
         type: z.enum(["string", "number", "integer", "boolean"]),
         required: z.boolean().optional().default(false),
         description: z.string().trim().max(240).optional(),
+        source: z
+          .enum(["model", "conversation_ref", "trigger_sender_email"])
+          .optional(),
       }),
     )
     .max(20)

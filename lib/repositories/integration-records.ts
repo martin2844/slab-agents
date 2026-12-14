@@ -166,33 +166,33 @@ export function mapIntegration(
         ? POSTHOG_TOOLS
         : record.provider === "lemonsqueezy"
           ? LEMONSQUEEZY_TOOLS
-        : record.provider === "google_analytics"
-          ? GOOGLE_ANALYTICS_TOOLS
-          : record.provider === "google_search_console"
-            ? GOOGLE_SEARCH_CONSOLE_TOOLS
-            : record.provider === "custom_http"
-              ? operations
-                  .filter((operation) => operation.enabled)
-                  .map((operation) => ({
-                    key: `${normalizedSlug}__${operation.key}`,
-                    name: operation.name,
-                    description: operation.description,
-                    readOnly: true,
-                  }))
-              : record.provider === "custom_mcp"
-                ? mcpTools.map((tool) => ({
-                    key: `${normalizedSlug}__${normalizeIntegrationToolKey(tool.name)}`,
-                    name: tool.name,
-                    description: tool.description ?? "Custom MCP tool",
-                    readOnly: tool.readOnlyHint,
-                    destructive: tool.destructiveHint,
-                  }))
-                : isCalendar
-                  ? calendarTools.filter(
-                      (tool) =>
-                        record.provider !== "calendar_ics" || tool.readOnly,
-                    )
-                  : [];
+          : record.provider === "google_analytics"
+            ? GOOGLE_ANALYTICS_TOOLS
+            : record.provider === "google_search_console"
+              ? GOOGLE_SEARCH_CONSOLE_TOOLS
+              : record.provider === "custom_http"
+                ? operations
+                    .filter((operation) => operation.enabled)
+                    .map((operation) => ({
+                      key: `${normalizedSlug}__${operation.key}`,
+                      name: operation.name,
+                      description: operation.description,
+                      readOnly: operation.readOnly,
+                    }))
+                : record.provider === "custom_mcp"
+                  ? mcpTools.map((tool) => ({
+                      key: `${normalizedSlug}__${normalizeIntegrationToolKey(tool.name)}`,
+                      name: tool.name,
+                      description: tool.description ?? "Custom MCP tool",
+                      readOnly: tool.readOnlyHint,
+                      destructive: tool.destructiveHint,
+                    }))
+                  : isCalendar
+                    ? calendarTools.filter(
+                        (tool) =>
+                          record.provider !== "calendar_ics" || tool.readOnly,
+                      )
+                    : [];
 
   return {
     id: record.id,
@@ -252,7 +252,8 @@ export function mapCustomHttpOperation(row: Row): IntegrationHttpOperation {
     key: String(row.key),
     name: String(row.name),
     description: String(row.description ?? ""),
-    method: row.method === "HEAD" ? "HEAD" : "GET",
+    method: row.method === "HEAD" || row.method === "POST" ? row.method : "GET",
+    readOnly: row.method !== "POST" || bool(row.read_only),
     path: String(row.path),
     parameters: json(row.parameters_json, []),
     responsePath: row.response_path ? String(row.response_path) : undefined,

@@ -122,23 +122,18 @@ durable replay protection; the local workspace database and its backups contain
 conversation text. No provider API keys or raw engine payloads are stored with
 incoming messages.
 
-## Clasificar purchase support
+## Handoff and blocked phrases
 
-Enable the purchase workflow only on the customer support automation by setting
-`CLASIFICAR_SUPPORT_AUTOMATION_ID` and `CLASIFICAR_SUPPORT_IMAGE_ID` in the
-slab-agents service. The image must belong to that automation. Configure the
-same dedicated `CLASIFICAR_WHATSAPP_SUPPORT_SECRET` (at least 32 characters)
-on slab-agents and the Clasificar frontend server.
+Each WhatsApp automation can define, under Reply safeguards:
 
-Persistent installations can instead keep the Slab configuration in the
-`clasificar_whatsapp_support` setting, encrypted with the existing local
-secret key. The decrypted object has `automationId`, `imageId` and `secret`.
-This survives container replacement and stack configuration regeneration.
-Explicit environment configuration takes precedence.
+- a **handoff message**: when the agent sends exactly this text, it goes out
+  and automatic replies for that chat pause until an operator resumes it in
+  the WhatsApp hub;
+- **blocked phrases**: a reply containing any of them is refused before it is
+  sent (case and accents are ignored). The agent is told to reword the reply
+  or send the handoff message.
 
-Vera uses the active chat's whatsapp_get_messages tool with purchaseSupport containing
-the purchase email, license plate, or both. Both filters must match when supplied
-together. A unique match returns the purchase date and the report and domain
-add-on states. Ambiguous results require clarification in chat. Removing the automation ID disables
-the integration. Human handoff pauses that conversation until an operator
-resumes it in the WhatsApp hub.
+Both are told to the agent at the start of each turn. Custom HTTP lookups can
+receive a `conversation_ref` bound to the current chat, so an external
+service can tie a lookup to the conversation without trusting the agent (see
+[Custom integrations](custom-integrations.md)).

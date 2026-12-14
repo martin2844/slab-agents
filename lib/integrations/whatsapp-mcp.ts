@@ -22,12 +22,9 @@ import { filterToolsByRunPolicy } from "@/lib/agent-tool-policy";
 import { runRepository } from "@/lib/repositories/run-repository";
 import { whatsappReferenceImageRepository } from "@/lib/repositories/whatsapp-reference-image-repository";
 import {
-  clasificarSupportEnabled,
-  clasificarSupportImageId,
-  consultClasificar,
-  supportHandoff,
-  supportImageEvent,
-} from "@/lib/integrations/clasificar-support";
+  blockedWhatsAppPhrase,
+  isWhatsAppHandoff,
+} from "@/lib/whatsapp-reply-guardrails";
 
 /** A reference image the owner uploaded to this run's automation. */
 function runReferenceImage(runId: string, imageId: string) {
@@ -108,9 +105,6 @@ export async function handleWhatsAppMcpRequest(
   if (!account || !initial.record.enabled)
     return new Response("WhatsApp is disconnected", { status: 409 });
   const replyConfig = whatsappRunReplyConfig(runId);
-  const supportEnabled =
-    clasificarSupportEnabled(runRepository.getRun(runId)?.automationId) &&
-    !!replyConfig;
   if (review && !whatsappUsesReplyReview(replyConfig))
     return new Response("WhatsApp reply review is unavailable for this run", {
       status: 409,
@@ -207,54 +201,11 @@ export async function handleWhatsAppMcpRequest(
           inputSchema: {
             ...page,
             chatId,
-            ...(supportEnabled
-              ? {
-                  purchaseSupport: z
-                    .object({
-                      email: z.string().trim().email().max(254).optional(),
-                      plate: z.string().trim().min(1).max(20).optional(),
-                    })
-                    .refine((input) => Boolean(input.email || input.plate))
-                    .optional(),
-                }
-              : {}),
           },
         },
         (args) =>
           execute(tool.key, async () => {
-            const turn = whatsappAutomationRepository.assertRun(
-              runId,
-              account,
-              args.chatId,
-            );
-            if (args.purchaseSupport && supportEnabled && turn) {
-              const purchase = await consultClasificar(
-                turn.automation_id,
-                account,
-                turn.chat_id,
-                args.purchaseSupport,
-              );
-              whatsappAutomationRepository.assertRun(
-                runId,
-                account,
-                args.chatId,
-              );
-              if (
-                purchase.status === "found" &&
-                purchase.domain === "not_included"
-              ) {
-                const imageId = clasificarSupportImageId();
-                if (
-                  !imageId ||
-                  whatsappReferenceImageRepository.get(imageId)
-                    ?.automationId !== turn.automation_id
-                )
-                  return { status: "human_review" };
-                runRepository.addRunEvent(runId, supportImageEvent);
-                return { ...purchase, imageId };
-              }
-              return purchase;
-            }
+            whatsappAutomationRepository.assertRun(runId, account, args.chatId);
             const rows = await wahaRequest(
               `/api/${whatsappSession}/chats/${encodeURIComponent(args.chatId)}/messages?limit=${args.limit}&offset=${args.offset}&downloadMedia=false`,
               "GET",
@@ -310,38 +261,14 @@ export async function handleWhatsAppMcpRequest(
         (args) =>
           execute(tool.key, async () => {
             // No automatic retries: a timeout may mean that WhatsApp already sent it.
-            if (
-              supportEnabled &&
-              /clasific\.ar\/account\/soporte/i.test(args.text)
-            ) {
-              throw new Error(
-                "Consultá la compra por email o patente dentro de este chat.",
-              );
-            }
             let managed = false;
-            const handoff = supportEnabled && args.text === supportHandoff;
-            if (
-              supportEnabled &&
-              /\b(devoluci[oó]n\w*|devolv\w*|devuelv\w*|reintegr\w*|reembols\w*)/iu.test(
-                args.text,
-              )
-            )
+            const handoff = isWhatsAppHandoff(replyConfig, args.text);
+            const blocked = blockedWhatsAppPhrase(replyConfig, args.text);
+            if (blocked)
               throw new Error(
-                "Commercial decisions need a human. Use the configured handoff message.",
+                `The owner blocked replies containing "${blocked}". Reword the reply${replyConfig?.handoffMessage ? ", or send the handoff message if a person must decide" : ""}.`,
               );
-            let imageId = args.imageId;
-            if (
-              supportEnabled &&
-              !handoff &&
-              runRepository.hasRunEvent(runId, supportImageEvent)
-            ) {
-              const requiredId = clasificarSupportImageId();
-              if (!requiredId || (imageId && imageId !== requiredId))
-                throw new Error(
-                  "Use the checkout imageId returned by the purchase lookup.",
-                );
-              imageId = requiredId;
-            }
+            const imageId = args.imageId;
             const image = imageId ? runReferenceImage(runId, imageId) : null;
             try {
               const sent = pick(

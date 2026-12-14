@@ -24,8 +24,8 @@ effective tool permissions.
 
 Steps execute in the configured order:
 
-| Action           | Purpose                                                     | Email writes |
-| ---------------- | ----------------------------------------------------------- | ------------ |
+| Action           | Purpose                                                      | Email writes |
+| ---------------- | ------------------------------------------------------------ | ------------ |
 | Analyze          | Inspect the message and produce evidence or a decision.      | Denied       |
 | Draft reply      | Produce send-ready subject/body for a later reviewer.        | Denied       |
 | Review and reply | Validate the handoff and reply in the original email thread. | Policy-bound |
@@ -119,33 +119,26 @@ event must remain below 32 KiB before it is persisted or added to a Run prompt.
 Message bodies are never stored in the automation occurrence. The agent reads
 the body through its scoped Email MCP profile after the Run starts.
 
-## Clasificar B2C purchase context
+## Looking up the sender's records
 
-Clasificar can reuse its private purchase-status endpoint for selected inbound
-email automations. Add their IDs to `emailAutomationIds` in the encrypted
-`clasificar_whatsapp_support` setting (or the comma-separated
-`CLASIFICAR_SUPPORT_EMAIL_AUTOMATION_IDS` when using environment configuration).
-Existing WhatsApp configuration remains valid without this optional list.
+A custom HTTP operation can declare a parameter whose value comes from Slab
+instead of the agent (see [Custom integrations](custom-integrations.md)). With
+`trigger_sender_email`, Slab fills in the original sender of the inbound email
+from the persisted workflow event. It never uses an address from the subject,
+the body or a tool argument, and the agent must still have read access to that
+mailbox.
 
-Before a permitted email run starts, SLAB looks up the original message sender's
-email from the persisted workflow event. It never uses an address supplied in
-the subject, body, or an agent tool argument. The agent must still have read
-access to that mailbox. Only purchase date and report/domain availability reach
-the run; the credential, report contents, owner identity and private URLs do not.
-Configured Clasificar WhatsApp turns do not receive the Email connector, and
-configured B2C email runs do not receive the WhatsApp connector. This keeps new
-mailbox grants out of customer WhatsApp conversations and prevents an email
-drafting run from sending through the other channel.
-Missing, ambiguous, refunded or unavailable purchases require clarification or
-human review. Lookup results are recorded as `email.clasificar_purchase_checked`.
+Runs started by an inbound email do not receive the WhatsApp connector, and
+runs started by a WhatsApp chat do not receive the Email connector. A
+customer conversation on one channel cannot send through the other.
 
 For human-approved B2C support, use a final `draft_reply` step and keep the agent's
 send policy at `approval_required`. The reply is proposed in the SLAB conversation;
 it is not a provider draft or a pending send. The operator can review it there,
-request changes, then explicitly ask Vera to reply. The subsequent send still
+request changes, then explicitly ask the agent to reply. The subsequent send still
 requires tool approval. Proton Bridge does not support provider drafts. Configure
 one inbound workflow per mailbox, using `recipientAddress` when an address such
-as `hola@clasific.ar` lands in a shared/catch-all mailbox. Only new arrivals are
+as `hola@example.com` lands in a shared/catch-all mailbox. Only new arrivals are
 processed; enabling the workflows does not replay previously answered messages.
 
 ## Operator checklist

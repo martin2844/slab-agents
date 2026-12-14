@@ -978,12 +978,12 @@ Assigned agent`}</CodeBlock>
                 <p className="mb-2 text-sm font-semibold">
                   Example: curated metrics API
                 </p>
-                <CodeBlock>{`Integration: Clasificar Metrics
-Base URL:   https://clasific.ar
-Auth:       Bearer <CLASIFICAR_METRICS_SECRET>
+                <CodeBlock>{`Integration: Acme Metrics
+Base URL:   https://api.example.com
+Auth:       Bearer <ACME_METRICS_SECRET>
 Operation:  GET /api/admin/metrics/sales
 Shape:      responsePath = data
-Tool:       clasificar_metrics__get_metrics_sales`}</CodeBlock>
+Tool:       acme_metrics__get_metrics_sales`}</CodeBlock>
               </div>
               <Callout
                 title="Use the reader credential, not the server pseudonym key"
@@ -992,7 +992,7 @@ Tool:       clasificar_metrics__get_metrics_sales`}</CodeBlock>
                 For the documented Agent Metrics API, the normal Bearer is the
                 value of{" "}
                 <code className="font-mono text-foreground">
-                  CLASIFICAR_METRICS_SECRET
+                  ACME_METRICS_SECRET
                 </code>
                 . The PII secret belongs in a separate, intentionally privileged
                 connector. The pseudonym HMAC secret must never leave the API

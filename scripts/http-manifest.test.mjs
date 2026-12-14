@@ -3,9 +3,8 @@ import { register } from "node:module";
 import test from "node:test";
 
 register("./test-alias-loader.mjs", import.meta.url);
-const { buildCustomHttpIntegrationDraft } = await import(
-  "../lib/integrations/http-manifest.ts"
-);
+const { buildCustomHttpIntegrationDraft } =
+  await import("../lib/integrations/http-manifest.ts");
 
 const metricsDocumentation = `# Agent metrics API
 
@@ -39,7 +38,7 @@ All successful responses have this envelope:
 Returns the aggregated snapshot. Use \`include=users,emails,sales\` to request a smaller snapshot.
 
 \`\`\`bash
-curl -H "Authorization: Bearer secret" "https://clasific.ar/api/admin/metrics?from=2026-08-01"
+curl -H "Authorization: Bearer secret" "https://api.example.com/api/admin/metrics?from=2026-08-01"
 \`\`\`
 
 ### \`GET /api/admin/metrics/users\`
@@ -72,7 +71,7 @@ test("metrics documentation becomes a reviewable read-only integration draft", (
 
   assert.equal(draft.sourceFormat, "markdown");
   assert.equal(draft.name, "Agent metrics API");
-  assert.equal(draft.baseUrl, "https://clasific.ar");
+  assert.equal(draft.baseUrl, "https://api.example.com");
   assert.equal(draft.authType, "bearer");
   assert.equal(draft.operations.length, 7);
   assert.ok(draft.operations.every(({ method }) => method === "GET"));
@@ -134,10 +133,59 @@ test("the standardized manifest excludes secrets and write methods", () => {
     buildCustomHttpIntegrationDraft(
       JSON.stringify({
         ...valid,
-        operations: [{ ...valid.operations[0], method: "POST" }],
+        operations: [{ ...valid.operations[0], method: "DELETE" }],
       }),
     ),
   );
+  const bodyParameter = {
+    name: "conversation",
+    location: "body",
+    type: "string",
+    required: true,
+    source: "conversation_ref",
+  };
+  assert.throws(
+    () =>
+      buildCustomHttpIntegrationDraft(
+        JSON.stringify({
+          ...valid,
+          operations: [{ ...valid.operations[0], parameters: [bodyParameter] }],
+        }),
+      ),
+    /requires the POST method/,
+  );
+  assert.throws(
+    () =>
+      buildCustomHttpIntegrationDraft(
+        JSON.stringify({
+          ...valid,
+          operations: [
+            {
+              ...valid.operations[0],
+              method: "POST",
+              parameters: [{ ...bodyParameter, type: "number" }],
+            },
+          ],
+        }),
+      ),
+    /must be a string/,
+  );
+  const post = buildCustomHttpIntegrationDraft(
+    JSON.stringify({
+      ...valid,
+      operations: [
+        {
+          ...valid.operations[0],
+          method: "POST",
+          readOnly: true,
+          parameters: [bodyParameter],
+        },
+      ],
+    }),
+  );
+  assert.equal(post.operations[0].method, "POST");
+  assert.equal(post.operations[0].readOnly, true);
+  assert.equal(post.operations[0].parameters[0].source, "conversation_ref");
 });
 
 test("imported metadata redacts credential-shaped values", () => {

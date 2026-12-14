@@ -269,7 +269,8 @@ function emailTools(access: AgentEmailAccess | null): AgentToolCatalogTool[] {
           {
             name: "email_get_attachment",
             label: "Read attachment",
-            description: "Read one attachment of a message (text, or base64 for small files).",
+            description:
+              "Read one attachment of a message (text, or base64 for small files).",
             readOnly: true,
             mode: "approve" as const,
           },
@@ -280,7 +281,8 @@ function emailTools(access: AgentEmailAccess | null): AgentToolCatalogTool[] {
           {
             name: "email_suppress",
             label: "Record opt-out",
-            description: "Add an address or domain to the do-not-contact list. New emails to it are refused.",
+            description:
+              "Add an address or domain to the do-not-contact list. New emails to it are refused.",
             readOnly: false,
             mode: "approve" as const,
           },
@@ -357,6 +359,10 @@ function integrationToolMode(
   integration: Integration,
   readOnly: boolean,
 ): Pick<AgentToolCatalogTool, "legacyMode" | "maximumMode"> {
+  // Custom HTTP writes (POST not declared read-only) ask before running by default.
+  if (integration.provider === "custom_http" && !readOnly) {
+    return { legacyMode: "prompt", maximumMode: "approve" };
+  }
   if (
     integration.provider === "custom_http" ||
     integration.provider === "google_analytics" ||

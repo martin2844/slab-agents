@@ -24,6 +24,10 @@ import {
   getPostHogRuntimeAccess,
 } from "@/lib/integrations/service";
 import type { IntegrationHttpOperation } from "@/lib/types";
+import {
+  BoundParameterUnavailableError,
+  resolveRunBoundParameters,
+} from "@/lib/integrations/run-bound-parameters";
 import { compileMcpInputSchema } from "@/lib/integrations/json-schema";
 import {
   normalizeIntegrationSlug,
@@ -193,6 +197,19 @@ async function executeCustomHttpOperation(
   timeoutMs: number,
   secrets: string[],
 ) {
+  const body: Record<string, unknown> = {};
+  for (const parameter of operation.parameters) {
+    if (parameter.location !== "body") continue;
+    const value = args[parameter.name];
+    if (typeof value === "undefined") {
+      if (parameter.required) {
+        throw new Error(`Missing required body parameter: ${parameter.name}`);
+      }
+      continue;
+    }
+    body[parameter.name] = value;
+  }
+
   const resolvedPath = operation.path.replace(/\{([^}]+)\}/g, (_, key) => {
     const value = args[key];
     if (typeof value === "undefined") {
@@ -222,7 +239,11 @@ async function executeCustomHttpOperation(
     response = await fetch(url, {
       method: operation.method,
       redirect: "manual",
-      headers,
+      headers:
+        operation.method === "POST"
+          ? { ...headers, "Content-Type": "application/json" }
+          : headers,
+      ...(operation.method === "POST" ? { body: JSON.stringify(body) } : {}),
       signal: timeout,
     });
   } catch (error) {
@@ -307,6 +328,8 @@ function buildCustomHttpSchema(operation: IntegrationHttpOperation) {
   const shape: Record<string, z.ZodTypeAny> = {};
 
   for (const parameter of operation.parameters) {
+    // Slab fills bound parameters from the run; the model never sees them.
+    if (parameter.source && parameter.source !== "model") continue;
     let schema = getSchemaType(parameter.type);
     if (parameter.location === "path" && parameter.type === "string") {
       schema = z.string().trim().min(1);
@@ -431,7 +454,9 @@ async function lemonSqueezyResult(
         {
           type: "text" as const,
           text: redactIntegrationText(
-            error instanceof Error ? error.message : "Lemon Squeezy request failed.",
+            error instanceof Error
+              ? error.message
+              : "Lemon Squeezy request failed.",
             [apiKey],
           ),
         },
@@ -463,13 +488,17 @@ export async function handleLemonSqueezyMcpRequest(
           "Aggregate sales for a date range: orders by status, product and week, revenue and refunds, renewals, subscriptions by status, estimated MRR, and new customers by country. Defaults to the last 30 days. Contains no personal data.",
         inputSchema: {
           from: lemonSqueezyDate.describe("Start date (YYYY-MM-DD, UTC)"),
-          to: lemonSqueezyDate.describe("End date (YYYY-MM-DD, UTC, inclusive)"),
+          to: lemonSqueezyDate.describe(
+            "End date (YYYY-MM-DD, UTC, inclusive)",
+          ),
           storeId: lemonSqueezyStoreId,
         },
         annotations: readOnlyAnnotations,
       },
       async (args) =>
-        lemonSqueezyResult(apiKey, () => lemonSqueezySalesSummary(apiKey, args)),
+        lemonSqueezyResult(apiKey, () =>
+          lemonSqueezySalesSummary(apiKey, args),
+        ),
     );
   }
 
@@ -482,12 +511,23 @@ export async function handleLemonSqueezyMcpRequest(
           "List orders in a date range (newest first) with product, status, amounts and refund state. Customer names and emails are omitted.",
         inputSchema: {
           from: lemonSqueezyDate.describe("Start date (YYYY-MM-DD, UTC)"),
-          to: lemonSqueezyDate.describe("End date (YYYY-MM-DD, UTC, inclusive)"),
+          to: lemonSqueezyDate.describe(
+            "End date (YYYY-MM-DD, UTC, inclusive)",
+          ),
           status: z
-            .enum(["pending", "failed", "paid", "refunded", "partial_refund", "fraudulent"])
+            .enum([
+              "pending",
+              "failed",
+              "paid",
+              "refunded",
+              "partial_refund",
+              "fraudulent",
+            ])
             .optional(),
           storeId: lemonSqueezyStoreId,
-          limit: lemonSqueezyLimit.describe("Maximum orders to return (default 50)"),
+          limit: lemonSqueezyLimit.describe(
+            "Maximum orders to return (default 50)",
+          ),
         },
         annotations: readOnlyAnnotations,
       },
@@ -505,10 +545,20 @@ export async function handleLemonSqueezyMcpRequest(
           "List subscriptions (newest first) with plan, status, cancellation, renewal and end dates. Customer names and emails are omitted.",
         inputSchema: {
           status: z
-            .enum(["on_trial", "active", "paused", "past_due", "unpaid", "cancelled", "expired"])
+            .enum([
+              "on_trial",
+              "active",
+              "paused",
+              "past_due",
+              "unpaid",
+              "cancelled",
+              "expired",
+            ])
             .optional(),
           storeId: lemonSqueezyStoreId,
-          limit: lemonSqueezyLimit.describe("Maximum subscriptions to return (default 50)"),
+          limit: lemonSqueezyLimit.describe(
+            "Maximum subscriptions to return (default 50)",
+          ),
         },
         annotations: readOnlyAnnotations,
       },
@@ -530,7 +580,9 @@ export async function handleLemonSqueezyMcpRequest(
         annotations: readOnlyAnnotations,
       },
       async (args) =>
-        lemonSqueezyResult(apiKey, () => listLemonSqueezyProducts(apiKey, args)),
+        lemonSqueezyResult(apiKey, () =>
+          listLemonSqueezyProducts(apiKey, args),
+        ),
     );
   }
 
@@ -542,13 +594,20 @@ export async function handleLemonSqueezyMcpRequest(
         description:
           "Look up the orders and subscriptions of the customer with this exact email. Use only for a customer who contacted you from that address; never copy the result into Docs or Work.",
         inputSchema: {
-          email: z.string().trim().min(3).max(320).describe("Exact customer email"),
+          email: z
+            .string()
+            .trim()
+            .min(3)
+            .max(320)
+            .describe("Exact customer email"),
           storeId: lemonSqueezyStoreId,
         },
         annotations: readOnlyAnnotations,
       },
       async (args) =>
-        lemonSqueezyResult(apiKey, () => findLemonSqueezyCustomer(apiKey, args)),
+        lemonSqueezyResult(apiKey, () =>
+          findLemonSqueezyCustomer(apiKey, args),
+        ),
     );
   }
 
@@ -638,16 +697,42 @@ export async function handleCustomHttpMcpRequest(
         title: operation.name,
         description:
           operation.description ||
-          `Read data from ${record.name} operation ${operation.name}`,
+          `${operation.readOnly ? "Read data from" : "Call"} ${record.name} operation ${operation.name}`,
         inputSchema: buildCustomHttpSchema(operation),
         annotations: {
-          readOnlyHint: true,
+          readOnlyHint: operation.readOnly,
           destructiveHint: false,
-          idempotentHint: true,
+          idempotentHint: operation.readOnly,
         },
       },
       async (args) => {
-        const safeArgs = (args as Record<string, unknown>) ?? {};
+        let bound: Record<string, string>;
+        try {
+          bound = resolveRunBoundParameters(
+            operation.parameters,
+            runId,
+            access.credentials.authSecret,
+          );
+        } catch (error) {
+          throw connectorError(
+            "CONNECTOR_CONTEXT_UNAVAILABLE",
+            error instanceof BoundParameterUnavailableError
+              ? error.message
+              : "The run's conversation is no longer available.",
+          );
+        }
+        const modelArgs = Object.fromEntries(
+          Object.entries((args as Record<string, unknown>) ?? {}).filter(
+            ([name]) =>
+              !operation.parameters.some(
+                (parameter) =>
+                  parameter.name === name &&
+                  parameter.source &&
+                  parameter.source !== "model",
+              ),
+          ),
+        );
+        const safeArgs = { ...modelArgs, ...bound };
         const result = await withConnectorSlot(record.id, () =>
           executeCustomHttpOperation(
             operation,

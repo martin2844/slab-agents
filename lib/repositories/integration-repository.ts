@@ -320,7 +320,7 @@ export const integrationRepository = {
           "DELETE FROM custom_http_operations WHERE integration_id=?",
         ).run(saved.id);
         const insertOperation = db.prepare(
-          "INSERT INTO custom_http_operations (id,integration_id,key,name,description,method,path,parameters_json,response_path,max_response_bytes,max_items,enabled,timeout_ms,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          "INSERT INTO custom_http_operations (id,integration_id,key,name,description,method,read_only,path,parameters_json,response_path,max_response_bytes,max_items,enabled,timeout_ms,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         );
         for (const operation of operations) {
           insertOperation.run(
@@ -330,6 +330,7 @@ export const integrationRepository = {
             operation.name,
             operation.description,
             operation.method,
+            Number(operation.readOnly),
             operation.path,
             JSON.stringify(operation.parameters),
             operation.responsePath ?? null,
@@ -518,7 +519,8 @@ export const integrationRepository = {
         .prepare(
           "SELECT * FROM integrations WHERE id=? AND provider=? AND version=?",
         )
-        .get(input.id, input.provider, input.expectedVersion) as Row | undefined;
+        .get(input.id, input.provider, input.expectedVersion) as
+        Row | undefined;
       if (!current) return false;
       const config = json(
         current.config_json,

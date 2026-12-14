@@ -19,10 +19,13 @@ const MAX_PARAMETERS_PER_OPERATION = 20;
 const parameterSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
-    location: z.enum(["path", "query"]),
+    location: z.enum(["path", "query", "body"]),
     type: z.enum(["string", "number", "integer", "boolean"]),
     required: z.boolean().default(false),
     description: z.string().trim().max(240).optional(),
+    source: z
+      .enum(["model", "conversation_ref", "trigger_sender_email"])
+      .optional(),
   })
   .strict();
 
@@ -31,7 +34,8 @@ const operationSchema = z
     key: z.string().trim().min(1).max(80),
     name: z.string().trim().min(1).max(120),
     description: z.string().trim().max(240).default(""),
-    method: z.enum(["GET", "HEAD"]).default("GET"),
+    method: z.enum(["GET", "HEAD", "POST"]).default("GET"),
+    readOnly: z.boolean().optional(),
     path: z.string().trim().startsWith("/").max(240),
     parameters: z
       .array(parameterSchema)
@@ -110,6 +114,7 @@ export function redactCustomHttpDocumentation(value: string) {
 function validateOperationContracts(
   operations: Array<{
     key: string;
+    method: string;
     path: string;
     parameters: IntegrationOperationParameter[];
   }>,
@@ -153,6 +158,8 @@ function validateOperationContracts(
       }
     }
     for (const parameter of operation.parameters) {
+      const problem = parameterContractProblem(operation.method, parameter);
+      if (problem) throw new Error(`Operation '${key}': ${problem}`);
       if (
         parameter.location === "path" &&
         !placeholders.some(
@@ -166,6 +173,24 @@ function validateOperationContracts(
       }
     }
   }
+}
+
+/** Shared rules for body and Slab-bound parameters. */
+export function parameterContractProblem(
+  method: string,
+  parameter: Pick<
+    IntegrationOperationParameter,
+    "name" | "location" | "type" | "source"
+  >,
+): string | null {
+  if (parameter.location === "body" && method !== "POST")
+    return `body parameter '${parameter.name}' requires the POST method.`;
+  const bound = parameter.source && parameter.source !== "model";
+  if (bound && parameter.location === "path")
+    return `Slab-bound parameter '${parameter.name}' cannot be a path parameter.`;
+  if (bound && parameter.type !== "string")
+    return `Slab-bound parameter '${parameter.name}' must be a string.`;
+  return null;
 }
 
 function humanize(value: string) {
@@ -454,8 +479,8 @@ export function buildCustomHttpIntegrationDraft(
 export const CUSTOM_HTTP_MANIFEST_EXAMPLE = {
   schemaVersion: 1,
   kind: "custom_http",
-  name: "Clasificar Metrics",
-  baseUrl: "https://clasific.ar",
+  name: "Acme Metrics",
+  baseUrl: "https://api.example.com",
   authentication: { type: "bearer" },
   defaults: {
     timeoutMs: DEFAULT_TIMEOUT_MS,

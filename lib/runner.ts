@@ -17,9 +17,6 @@ import {
   POSTHOG_AGENT_PROMPT,
 } from "@/lib/integrations/catalog";
 import { getAgentEmailMcp } from "@/lib/integrations/email-service";
-import { clasificarEmailSupportContext } from "@/lib/integrations/clasificar-email-support";
-import { clasificarSupportChannels } from "@/lib/integrations/clasificar-support";
-import { runRepository } from "@/lib/repositories/run-repository";
 import { getAgentCalendarIntegrationsMcp } from "@/lib/integrations/calendar-service";
 import { getAgentGoogleDataIntegrationsMcp } from "@/lib/integrations/google-data-service";
 import {
@@ -513,16 +510,18 @@ export async function startRunnerRun(
   );
   const posthogMcp = getAgentPostHogMcp(input.agent.id);
   const lemonSqueezyMcp = getAgentLemonSqueezyMcp(input.agent.id);
-  const supportChannels = clasificarSupportChannels(
-    input.execution.trigger,
-    runRepository.getRun(input.controlPlaneRunId ?? input.runId)?.automationId,
-  );
-  const emailMcp = supportChannels.email ? getAgentEmailMcp(input.agent.id) : null;
+  // A run started by an outside WhatsApp or email message replies on that
+  // channel only: injected text cannot make it write on the other one.
+  const emailMcp =
+    input.execution.trigger === "whatsapp"
+      ? null
+      : getAgentEmailMcp(input.agent.id);
   const customIntegrations = getAgentCustomIntegrationsMcp(
     input.agent.id,
     input.controlPlaneRunId ?? input.runId,
   ).filter(
-    ({ snapshot }) => supportChannels.whatsapp || snapshot.provider !== "whatsapp",
+    ({ snapshot }) =>
+      input.execution.trigger !== "email" || snapshot.provider !== "whatsapp",
   );
   const customMcpServers = customIntegrations.map(({ server }) => server);
   const calendarIntegrations = getAgentCalendarIntegrationsMcp(
@@ -712,12 +711,6 @@ export async function startRunnerRun(
       ? [GOOGLE_DATA_AGENT_PROMPT]
       : []),
   ].join("\n\n");
-  const emailSupportContext =
-    input.execution.trigger === "email" &&
-    emailMcp &&
-    availableServerNames.has(emailMcp.name)
-      ? await clasificarEmailSupportContext(policyRunId, input.agent.id)
-      : "";
   const instructionParts = [
     input.agent.instructions,
     workInstructions,
@@ -729,7 +722,6 @@ export async function startRunnerRun(
     input.execution.policy,
     ...(input.memory?.context ? [input.memory.context] : []),
     ...(integrationInstructions ? [integrationInstructions] : []),
-    ...(emailSupportContext ? [emailSupportContext] : []),
     ...(controlServer ? [AUTONOMY_AGENT_INSTRUCTIONS] : []),
   ];
   const combinedInstructions = instructionParts.join("\n\n");
@@ -781,9 +773,7 @@ export async function startRunnerRun(
     {
       key: "integration_instructions",
       label: "Integration instructions",
-      ...measureText(
-        [integrationInstructions, emailSupportContext].filter(Boolean).join("\n\n"),
-      ),
+      ...measureText(integrationInstructions),
     },
     {
       key: "initial_user_input",

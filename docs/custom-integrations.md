@@ -6,14 +6,14 @@ run capability snapshot live in `slab-agents`; no connector daemon is needed.
 
 ## HTTP API connector
 
-HTTP connectors expose explicit read-only operations. The MVP accepts only
-`GET` and `HEAD`; it never exposes a generic HTTP client to the model.
+HTTP connectors expose explicit operations: `GET`, `HEAD` and `POST` with a
+JSON body. They never expose a generic HTTP client to the model.
 
 Each operation defines:
 
 - a stable tool key and description;
 - a path relative to the configured base URL;
-- explicit path and query parameters;
+- explicit path, query and (for `POST`) JSON body parameters;
 - an optional JSON `responsePath` such as `data.customer`;
 - response byte, array item, and timeout limits.
 
@@ -44,8 +44,8 @@ For repeatable automation, prefer the strict JSON manifest:
 {
   "schemaVersion": 1,
   "kind": "custom_http",
-  "name": "Clasificar Metrics",
-  "baseUrl": "https://clasific.ar",
+  "name": "Acme Metrics",
+  "baseUrl": "https://api.example.com",
   "authentication": { "type": "bearer" },
   "defaults": {
     "timeoutMs": 15000,
@@ -68,14 +68,13 @@ For repeatable automation, prefer the strict JSON manifest:
 
 The manifest deliberately has no credential field. Authentication secrets are
 entered separately in the editor and remain in encrypted server-side storage.
-Only `GET` and `HEAD` operations are accepted.
 
 For example, the following UI configuration creates the tool
-`clasificar_internal__get_customer_usage`:
+`acme_internal__get_customer_usage`:
 
 ```json
 {
-  "name": "Clasificar Internal",
+  "name": "Acme Internal",
   "baseUrl": "https://example.internal/api",
   "operations": [
     {
@@ -103,6 +102,50 @@ For example, the following UI configuration creates the tool
 Authentication can be disabled, a bearer token, or a configured API-key
 header. The model supplies only declared operation arguments; it cannot change
 the protocol, origin, port, headers, or base URL.
+
+### POST operations
+
+A `POST` operation sends its body parameters as a JSON object. By default it
+is treated as a change: the agent needs approval for each call. Mark it
+`"readOnly": true` when it only looks data up, such as a search endpoint that
+needs a request body; it then runs like a `GET` operation.
+
+### Parameters filled in by Slab
+
+A parameter may set `source` so the agent never supplies its value:
+
+- `conversation_ref`: an opaque reference to the conversation that started
+  the run. It is the hex HMAC-SHA256, keyed with the connector's
+  authentication secret (at least 16 characters), of the JSON array
+  `[automationId, account, chatId]` for a WhatsApp chat or
+  `["email", automationId, accountId, messageId]` for an inbound email. The
+  service can recompute it to check that a lookup belongs to that conversation.
+- `trigger_sender_email`: the sender of the inbound email that started the run.
+
+These parameters must be strings and cannot be in the path. They are hidden
+from the agent's tool schema, and any value the agent passes is replaced. A
+required one fails the call in a run without that context; an optional one is
+left out.
+
+```json
+{
+  "key": "find_order",
+  "name": "Find order",
+  "method": "POST",
+  "readOnly": true,
+  "path": "/support/orders",
+  "parameters": [
+    {
+      "name": "conversation",
+      "location": "body",
+      "type": "string",
+      "required": true,
+      "source": "conversation_ref"
+    },
+    { "name": "email", "location": "body", "type": "string" }
+  ]
+}
+```
 
 ## MCP connector
 
