@@ -38,7 +38,25 @@ const defaultPrices: CatalogPrice[] = [
   claude("claude-opus-4-5", 5, 0.5, 25),
   claude("claude-sonnet-4-5", 3, 0.3, 15),
   claude("claude-sonnet-4-20250514", 3, 0.3, 15),
+  // DeepSeek bills half price off-peak; budgets reserve at the peak rate.
+  deepseek("deepseek-flash", 0.3, 0.006, 1.2),
+  deepseek("deepseek-v4-pro", 1.32, 0.044, 3.96),
 ];
+
+function deepseek(
+  model: string,
+  inputUsdPerMillion: number,
+  cachedInputUsdPerMillion: number,
+  outputUsdPerMillion: number,
+): CatalogPrice {
+  return {
+    runtimeId: "deepseek",
+    model,
+    inputUsdPerMillion,
+    cachedInputUsdPerMillion,
+    outputUsdPerMillion,
+  };
+}
 
 function codex(
   model: string,

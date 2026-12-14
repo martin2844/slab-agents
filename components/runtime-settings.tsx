@@ -140,7 +140,8 @@ export function RuntimeSettings({
       if (
         keys[runtime.id] ||
         runtime.id === "direct_api" ||
-        runtime.id === "openrouter"
+        runtime.id === "openrouter" ||
+        runtime.id === "deepseek"
       ) {
         current = await api<RuntimeCatalogItem>(`/api/runtimes/${runtime.id}`, {
           method: "PATCH",
@@ -354,7 +355,9 @@ export function RuntimeSettings({
                       ? "Anthropic API key"
                       : runtime.id === "openrouter"
                         ? "OpenRouter API key"
-                        : "Provider API key"}
+                        : runtime.id === "deepseek"
+                          ? "DeepSeek API key"
+                          : "Provider API key"}
                     <div className="relative">
                       <KeyRound className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                       <Input
