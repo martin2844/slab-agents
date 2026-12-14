@@ -159,6 +159,7 @@ export function SettingsView({
   initialCalendarOpen,
   initialCalendarResult,
   initialRuntimes,
+  initialRuntimeFallbackOrder,
   initialBudget,
   calendarCallbackOrigin: configuredCalendarCallbackOrigin,
 }: {
@@ -175,6 +176,7 @@ export function SettingsView({
   initialCalendarResult: "connected" | "failed" | null;
   calendarCallbackOrigin: string;
   initialRuntimes: RuntimeCatalogItem[];
+  initialRuntimeFallbackOrder: string[];
   initialBudget: BudgetConfiguration;
 }) {
   const router = useRouter();
@@ -570,7 +572,10 @@ export function SettingsView({
                   </div>
                 </SettingRow>
               </SettingSection>
-              <RuntimeSettings initialRuntimes={initialRuntimes} />
+              <RuntimeSettings
+                initialRuntimes={initialRuntimes}
+                initialFallbackOrder={initialRuntimeFallbackOrder}
+              />
             </div>
           ) : null}
 
