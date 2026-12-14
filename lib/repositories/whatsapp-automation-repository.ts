@@ -487,7 +487,7 @@ export const whatsappAutomationRepository = {
         pause(
           current.account,
           current.chat_id,
-          "Vera derivó este reclamo al equipo de Clasificar.",
+          "The agent handed this conversation to a person.",
         );
       if (!succeeded)
         pause(

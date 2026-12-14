@@ -71,14 +71,14 @@ test("email workflow schemas keep reply execution linear and bounded", async () 
   );
 
   const match = emailAutomationMatchSchema.parse({
-    recipientAddress: "Clara@Clasific.ar",
+    recipientAddress: "Clara@Example.com",
     senderDomain: "EYCON.COM",
     subjectIncludes: "pricing",
   });
   assert.equal(
     matchesEmailAutomation(match, {
       from: { address: "damian@eycon.com" },
-      to: [{ address: "clara@clasific.ar" }],
+      to: [{ address: "clara@example.com" }],
       subject: "Re: Pricing and volume",
     }),
     true,
@@ -86,7 +86,7 @@ test("email workflow schemas keep reply execution linear and bounded", async () 
   assert.equal(
     matchesEmailAutomation(match, {
       from: { address: "damian@example.com" },
-      to: [{ address: "clara@clasific.ar" }],
+      to: [{ address: "clara@example.com" }],
       subject: "Re: Pricing and volume",
     }),
     false,
@@ -100,7 +100,7 @@ test("email workflow schemas keep reply execution linear and bounded", async () 
       }),
       {
         from: { address: "damian@eycon.com" },
-        to: [{ address: "clara@clasific.ar" }],
+        to: [{ address: "clara@example.com" }],
         subject: "A normal question",
       },
     ),
@@ -237,8 +237,9 @@ test("migration converts existing email automations into one-step workflows", as
   assert.equal(automation.workflow_version, 1);
   assert.equal(automation.lifecycle_status, "enabled");
   assert.equal(automation.schedule_timezone, "UTC");
-  const occurrenceColumns = await knex("email_automation_occurrences")
-    .columnInfo();
+  const occurrenceColumns = await knex(
+    "email_automation_occurrences",
+  ).columnInfo();
   assert.equal(
     Number(
       String(occurrenceColumns.error_attempt_count.defaultValue).replaceAll(
@@ -341,7 +342,7 @@ test("repository versions workflow edits without versioning scheduler state", as
     cronExpression: null,
     emailAccountId: "account-1",
     emailMatch: {
-      recipientAddress: "clara@clasific.ar",
+      recipientAddress: "clara@example.com",
       senderAddress: null,
       senderDomain: "example.com",
       subjectIncludes: null,
@@ -375,7 +376,7 @@ test("repository versions workflow edits without versioning scheduler state", as
           messageId: "wrong-sender",
           threadId: "thread-1",
           from: { address: "sender@other.test" },
-          to: [{ address: "clara@clasific.ar" }],
+          to: [{ address: "clara@example.com" }],
           subject: "Hello",
           receivedAt: timestamp,
           discoveredAt,
@@ -387,7 +388,7 @@ test("repository versions workflow edits without versioning scheduler state", as
           messageId: "matching-sender",
           threadId: "thread-2",
           from: { address: "sender@example.com" },
-          to: [{ address: "clara@clasific.ar" }],
+          to: [{ address: "clara@example.com" }],
           subject: "Hello",
           receivedAt: timestamp,
           discoveredAt,

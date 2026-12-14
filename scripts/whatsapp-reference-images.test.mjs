@@ -41,6 +41,7 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
     images,
     service,
     { handleWhatsAppMcpRequest },
+    { handleCustomHttpMcpRequest },
     { assertWhatsAppSendApproved },
     { presentApproval },
     { approvalRepository },
@@ -55,6 +56,7 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
     import("../lib/whatsapp-reference-images.ts"),
     import("../lib/integrations/service.ts"),
     import("../lib/integrations/whatsapp-mcp.ts"),
+    import("../lib/integrations/mcp-server.ts"),
     import("../lib/whatsapp-reply-policy.ts"),
     import("../lib/approval-presentation.ts"),
     import("../lib/repositories/approval-repository.ts"),
@@ -102,20 +104,21 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
   const other = makeAutomation("Other replies", ["34622222222@c.us"]);
 
   const sent = [];
+  const lookups = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const route = new URL(url).pathname;
-    if (route === "/api/support/whatsapp") {
-      const payload = JSON.parse(init.body);
-      assert.deepEqual(Object.keys(payload).sort(), ["chat", "plate"]);
-      assert.equal(payload.plate, "AB123CD");
-      assert.match(payload.chat, /^[a-f0-9]{64}$/);
-      return Response.json({
-        status: "found",
-        purchasedAt: "2026-12-01",
-        report: "available",
-        domain: "not_included",
+    if (
+      new URL(url).hostname === "support.example.test" &&
+      init.method !== "HEAD"
+    ) {
+      lookups.push({
+        method: init.method,
+        route,
+        body: init.body && JSON.parse(init.body),
+        auth: init.headers?.Authorization,
       });
+      return Response.json({ status: "found" });
     }
     if (route === "/api/sessions/default")
       return Response.json({ status: "WORKING", me: { id: account } });
@@ -311,73 +314,42 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
   });
 
   await t.test(
-    "verified purchase attaches checkout image; handoff pauses this chat",
+    "blocked phrases are rejected and the handoff message pauses this chat",
     async () => {
-      process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID = automation.id;
-      process.env.CLASIFICAR_SUPPORT_IMAGE_ID = settingsImage.id;
-      process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET = "x".repeat(32);
+      const stored = JSON.parse(
+        db
+          .prepare("select whatsapp_config_json from automations where id=?")
+          .get(automation.id).whatsapp_config_json,
+      );
+      const handoffMessage = "Paso tu caso a una persona del equipo.";
+      db.prepare(
+        "update automations set whatsapp_config_json=? where id=?",
+      ).run(
+        JSON.stringify({
+          ...stored,
+          handoffMessage,
+          blockedReplyPhrases: ["devoluci", "reembols"],
+        }),
+        automation.id,
+      );
       try {
         const run = turn();
-        const wrong = await mcp(
-          run,
-          { chatId: "34622222222@c.us", purchaseSupport: { plate: "AB123CD" } },
-          "whatsapp_get_messages",
-        );
-        assert.equal(wrong.isError, true);
         const sentBefore = sent.length;
-        const obsolete = await mcp(run, {
+        const offer = await mcp(run, {
           account,
           chatId,
-          text: "Ingresá a https://clasific.ar/account/soporte",
-        });
-        assert.equal(obsolete.isError, true);
-        assert.equal(sent.length, sentBefore);
-        const lookup = await mcp(
-          run,
-          { chatId, purchaseSupport: { plate: "AB123CD" } },
-          "whatsapp_get_messages",
-        );
-        assert.equal(
-          JSON.parse(lookup.content[0].text).imageId,
-          settingsImage.id,
-        );
-        const { encryptLocalSecret } = await import("../lib/secrets.ts");
-        const { settingsRepository } =
-          await import("../lib/repositories/settings-repository.ts");
-        settingsRepository.set(
-          "clasificar_whatsapp_support",
-          encryptLocalSecret(
-            JSON.stringify({
-              automationId: automation.id,
-              imageId: settingsImage.id,
-              secret: process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET,
-            }),
-          ),
-        );
-        delete process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID;
-        delete process.env.CLASIFICAR_SUPPORT_IMAGE_ID;
-        delete process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET;
-        const reply = await mcp(run, {
-          account,
-          chatId,
-          text: "Te muestro dónde se agrega el informe de dominio.",
-        });
-        assert.equal(reply.isError, undefined, JSON.stringify(reply));
-        assert.equal(sent.at(-1).route, "/api/sendImage");
-        finish(run);
-        const next = turn();
-        const offer = await mcp(next, {
-          account,
-          chatId,
-          text: "Ahora te devolvemos el dinero.",
+          text: "Ahora te hacemos la DEVOLUCIÓN del dinero.",
         });
         assert.equal(offer.isError, true);
-        const { supportHandoff } =
-          await import("../lib/integrations/clasificar-support.ts");
-        const handoff = await mcp(next, {
+        assert.match(
+          offer.content[0].text,
+          /blocked replies containing \\?"devoluci/,
+        );
+        assert.equal(sent.length, sentBefore);
+        const handoff = await mcp(run, {
           account,
           chatId,
-          text: supportHandoff,
+          text: handoffMessage,
         });
         assert.equal(handoff.isError, undefined, JSON.stringify(handoff));
         assert.equal(
@@ -388,15 +360,117 @@ test("WhatsApp agents attach only owner reference images", async (t) => {
             .get(account, chatId).paused,
           1,
         );
-        finish(next);
+        finish(run);
       } finally {
         db.prepare(
-          "DELETE FROM settings WHERE key='clasificar_whatsapp_support'",
-        ).run();
-        delete process.env.CLASIFICAR_SUPPORT_AUTOMATION_ID;
-        delete process.env.CLASIFICAR_SUPPORT_IMAGE_ID;
-        delete process.env.CLASIFICAR_WHATSAPP_SUPPORT_SECRET;
+          "update automations set whatsapp_config_json=? where id=?",
+        ).run(JSON.stringify(stored), automation.id);
+        turns.setPaused(automation.id, chatId, false);
       }
+    },
+  );
+  await t.test(
+    "custom HTTP POST lookups receive a Slab-bound conversation reference",
+    async () => {
+      const secret = "support-lookup-secret-0123456789";
+      const lookup = await service.saveCustomHttpIntegration({
+        name: "Support lookup",
+        baseUrl: "https://support.example.test",
+        authType: "bearer",
+        secret,
+        permissions: { [agent.id]: ["support_lookup__find_order"] },
+        operations: [
+          {
+            key: "find_order",
+            name: "Find order",
+            method: "POST",
+            readOnly: true,
+            path: "/lookup",
+            parameters: [
+              {
+                name: "chat",
+                location: "body",
+                type: "string",
+                required: true,
+                source: "conversation_ref",
+              },
+              {
+                name: "email",
+                location: "body",
+                type: "string",
+                required: false,
+              },
+            ],
+          },
+        ],
+      });
+      assert.equal(lookup.tools[0].readOnly, true);
+      await assert.rejects(
+        service.saveCustomHttpIntegration({
+          name: "Broken",
+          baseUrl: "https://support.example.test",
+          authType: "none",
+          permissions: {},
+          operations: [
+            {
+              key: "x",
+              name: "X",
+              method: "GET",
+              path: "/x",
+              parameters: [{ name: "b", location: "body", type: "string" }],
+            },
+          ],
+        }),
+        /POST/,
+      );
+      const run = turn();
+      const server = service
+        .getAgentCustomIntegrationsMcp(agent.id, run.id)
+        .find(({ server }) => server.url.includes(lookup.id))?.server;
+      assert.ok(server, JSON.stringify(lookup));
+      const call = async (args) =>
+        (
+          await (
+            await handleCustomHttpMcpRequest(
+              new Request(server.url, {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${server.credentials.bearerToken}`,
+                  "Content-Type": "application/json",
+                  Accept: "application/json, text/event-stream",
+                },
+                body: JSON.stringify({
+                  jsonrpc: "2.0",
+                  id: 1,
+                  method: "tools/call",
+                  params: {
+                    name: "support_lookup__find_order",
+                    arguments: args,
+                  },
+                }),
+              }),
+              lookup.id,
+              run.id,
+            )
+          ).json()
+        ).result;
+      // The model cannot choose another conversation's reference.
+      const result = await call({ email: "a@example.com", chat: "forged" });
+      assert.equal(result.isError, undefined, JSON.stringify(result));
+      assert.equal(lookups.length, 1);
+      const { createHmac } = await import("node:crypto");
+      assert.deepEqual(lookups[0], {
+        method: "POST",
+        route: "/lookup",
+        body: {
+          email: "a@example.com",
+          chat: createHmac("sha256", secret)
+            .update(JSON.stringify([automation.id, account, chatId]))
+            .digest("hex"),
+        },
+        auth: `Bearer ${secret}`,
+      });
+      finish(run);
     },
   );
 });

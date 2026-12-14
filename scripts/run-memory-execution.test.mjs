@@ -108,7 +108,7 @@ test("runs receive bounded recall while only completed chat records operator inp
     threadId: thread.id,
     trigger: "chat",
     mode: "chat",
-    prompt: "My inbox means the Clasificar inbox.",
+    prompt: "My inbox means the Acme inbox.",
   });
   for await (const event of executeRun(
     { runId: chat.id },
@@ -126,7 +126,7 @@ test("runs receive bounded recall while only completed chat records operator inp
   assert.equal(runnerInputs[0].memory.status, "recalled");
   assert.equal(recorded.length, 1);
   assert.equal(recordedConfigurations[0], memoryConfiguration);
-  assert.equal(recorded[0].userMessage, "My inbox means the Clasificar inbox.");
+  assert.equal(recorded[0].userMessage, "My inbox means the Acme inbox.");
   assert.ok(
     runRepository
       .listRunEvents(chat.id)
@@ -158,6 +158,10 @@ test("runs receive bounded recall while only completed chat records operator inp
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(recalled.length, 2);
-  assert.equal(recorded.length, 1, "non-chat runs must not become memory input");
+  assert.equal(
+    recorded.length,
+    1,
+    "non-chat runs must not become memory input",
+  );
   assert.equal(runRepository.getRun(task.id)?.status, "completed");
 });

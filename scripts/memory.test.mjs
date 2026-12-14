@@ -187,7 +187,7 @@ test("record stores one redacted operator message in a thread-scoped session", a
     agentName: "COO",
     agentRole: "Operations",
     userMessage:
-      "My inbox means Clasificar. password=hunter2 Authorization: Bearer abc123",
+      "My inbox means Acme. password=hunter2 Authorization: Bearer abc123",
     createdAt: "2026-08-26T10:00:00.000Z",
   });
 
@@ -198,7 +198,7 @@ test("record stores one redacted operator message in a thread-scoped session", a
     ["agent-coo", { observeMe: false, observeOthers: true }],
   ]);
   assert.equal(observed.messages.length, 1);
-  assert.match(observed.messages[0].content, /My inbox means Clasificar/);
+  assert.match(observed.messages[0].content, /My inbox means Acme/);
   assert.doesNotMatch(observed.messages[0].content, /hunter2|abc123/);
   assert.match(observed.messages[0].content, /\[REDACTED\]/);
   assert.equal(observed.messages[0].options.metadata.role, "user");

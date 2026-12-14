@@ -793,13 +793,26 @@ export type IntegrationTool = {
   readOnly: boolean;
   destructive?: boolean;
 };
+/**
+ * Where a parameter value comes from. "model" values are tool arguments.
+ * The others are filled by Slab from the run that calls the tool and are
+ * never exposed to the model:
+ * - conversation_ref: HMAC-SHA256 (keyed with the integration secret) of the
+ *   triggering conversation, so the remote API can bind a lookup to one chat
+ *   or email thread without learning its identifiers.
+ * - trigger_sender_email: the sender address of the email that started the run.
+ */
+export type IntegrationParameterSource =
+  "model" | "conversation_ref" | "trigger_sender_email";
 export type IntegrationOperationParameter = {
   name: string;
-  location: "path" | "query";
+  location: "path" | "query" | "body";
   type: "string" | "number" | "integer" | "boolean";
   required: boolean;
   description?: string;
+  source?: IntegrationParameterSource;
 };
+export type IntegrationHttpMethod = "GET" | "HEAD" | "POST";
 export type CustomHttpIntegrationDraft = {
   schemaVersion: 1;
   name: string;
@@ -811,7 +824,9 @@ export type CustomHttpIntegrationDraft = {
     key: string;
     name: string;
     description: string;
-    method: "GET" | "HEAD";
+    method: IntegrationHttpMethod;
+    /** POST only: declares a lookup with no side effects. */
+    readOnly?: boolean;
     path: string;
     parameters: IntegrationOperationParameter[];
     responsePath?: string;
@@ -845,7 +860,9 @@ export type IntegrationHttpOperation = {
   key: string;
   name: string;
   description: string;
-  method: "GET" | "HEAD";
+  method: IntegrationHttpMethod;
+  /** GET and HEAD are always read-only; POST only when declared. */
+  readOnly: boolean;
   path: string;
   parameters: IntegrationOperationParameter[];
   responsePath?: string;

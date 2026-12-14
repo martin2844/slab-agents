@@ -82,6 +82,13 @@ export const whatsappAutomationSchema = z
       ),
     quietSeconds: z.number().int().min(1).max(60).default(8),
     maxWaitSeconds: z.number().int().min(5).max(120).default(30),
+    // When the agent sends exactly this message, Slab pauses the chat for a person.
+    handoffMessage: z.string().trim().max(1000).default(""),
+    // Replies containing any of these (case- and accent-insensitive) are rejected.
+    blockedReplyPhrases: z
+      .array(z.string().trim().min(2).max(200))
+      .max(50)
+      .default([]),
   })
   .strict()
   .refine(

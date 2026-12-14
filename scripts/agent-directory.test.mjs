@@ -3,9 +3,8 @@ import test from "node:test";
 import { register } from "node:module";
 
 register("./test-alias-loader.mjs", import.meta.url);
-const { createWorkCoordinationContext } = await import(
-  "../lib/agent-directory.ts"
-);
+const { createWorkCoordinationContext } =
+  await import("../lib/agent-directory.ts");
 
 const agent = (overrides = {}) => ({
   id: "agent-clara",
@@ -48,7 +47,7 @@ test("the directory includes only capabilities actually assigned at run start", 
     agents: [agent(), agent({ id: "disabled", enabled: false })],
     integrations: [
       {
-        name: "Clasificar Metrics",
+        name: "Acme Metrics",
         enabled: true,
         status: "connected",
         permissions: { "agent-clara": ["get_usage"] },
@@ -74,9 +73,7 @@ test("the directory includes only capabilities actually assigned at run start", 
   });
 
   assert.equal(context.directory.entries.length, 1);
-  assert.deepEqual(context.directory.entries[0].integrations, [
-    "Clasificar Metrics",
-  ]);
+  assert.deepEqual(context.directory.entries[0].integrations, ["Acme Metrics"]);
   assert.deepEqual(context.directory.entries[0].email, {
     read: true,
     draft: true,
@@ -314,7 +311,7 @@ test("run instructions name every integration tool in the current capability sna
     },
     integrations: [
       {
-        name: "Clasificar Agent metrics API",
+        name: "Acme Agent metrics API",
         serverName: "custom_http_agent_metrics_api",
         enabled: true,
         status: "connected",
@@ -331,7 +328,7 @@ test("run instructions name every integration tool in the current capability sna
   );
   assert.match(
     context.directoryInstructions,
-    /Clasificar Agent metrics API: `agent_metrics_api__get_prices`/,
+    /Acme Agent metrics API: `agent_metrics_api__get_prices`/,
   );
   assert.match(
     context.directoryInstructions,

@@ -67,6 +67,12 @@ export function WhatsAppAutomationEditor({
   const [replySafeguards, setReplySafeguards] = useState(
     automation?.whatsapp?.replySafeguards ?? DEFAULT_WHATSAPP_REPLY_SAFEGUARDS,
   );
+  const [handoffMessage, setHandoffMessage] = useState(
+    automation?.whatsapp?.handoffMessage ?? "",
+  );
+  const [blockedPhrases, setBlockedPhrases] = useState(
+    (automation?.whatsapp?.blockedReplyPhrases ?? []).join("\n"),
+  );
   const [quiet, setQuiet] = useState(automation?.whatsapp?.quietSeconds ?? 8);
   const [maximum, setMaximum] = useState(
     automation?.whatsapp?.maxWaitSeconds ?? 30,
@@ -176,6 +182,15 @@ export function WhatsAppAutomationEditor({
       replySafeguards,
       quietSeconds: quiet,
       maxWaitSeconds: maximum,
+      handoffMessage,
+      blockedReplyPhrases: [
+        ...new Set(
+          blockedPhrases
+            .split("\n")
+            .map((phrase) => phrase.trim())
+            .filter(Boolean),
+        ),
+      ],
     });
     if (
       !parsed.success ||
@@ -623,6 +638,35 @@ export function WhatsAppAutomationEditor({
               Restore suggested rules
             </Button>
           </div>
+          <label className="grid gap-2 text-sm">
+            Handoff message
+            <Textarea
+              value={handoffMessage}
+              rows={2}
+              maxLength={1000}
+              placeholder="I am passing your case to a person on our team."
+              onChange={(event) => setHandoffMessage(event.target.value)}
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            When the agent sends exactly this message, automatic replies pause
+            in that chat until you resume them. Leave it empty to turn handoff
+            off.
+          </p>
+          <label className="grid gap-2 text-sm">
+            Blocked phrases
+            <Textarea
+              value={blockedPhrases}
+              rows={4}
+              placeholder={"refund\nreimburse"}
+              onChange={(event) => setBlockedPhrases(event.target.value)}
+            />
+          </label>
+          <p className="text-xs text-muted-foreground">
+            One per line. Slab rejects any reply that contains one of them,
+            ignoring case and accents, so the agent rewords it or hands the chat
+            off. Use word stems to catch variations.
+          </p>
         </div>
       </AutomationFormSection>
       <AutomationFormSection

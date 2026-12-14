@@ -12,8 +12,8 @@ const { customHttpEditableDefinitionSchema } =
 
 const current = {
   schemaVersion: 1,
-  name: "Clasificar metrics",
-  baseUrl: "https://clasific.ar",
+  name: "Acme metrics",
+  baseUrl: "https://api.example.com",
   authType: "bearer",
   timeoutMs: 15_000,
   operations: [
@@ -105,6 +105,62 @@ test("AI edit rejects write operations rather than weakening the HTTP contract",
     ),
     /proposed manifest is invalid/i,
   );
+});
+
+test("AI edit keeps existing POST lookups but cannot change their contract", async () => {
+  const lookup = {
+    key: "find_order",
+    name: "Find order",
+    description: "Find the customer's order.",
+    method: "POST",
+    readOnly: true,
+    path: "/support/orders",
+    parameters: [
+      {
+        name: "conversation",
+        location: "body",
+        type: "string",
+        required: true,
+        source: "conversation_ref",
+      },
+    ],
+    maxResponseBytes: 32_768,
+    maxItems: 50,
+  };
+  const withLookup = {
+    ...current,
+    operations: [...current.operations, lookup],
+  };
+  const kept = await proposeCustomHttpIntegrationEdit(
+    { current: withLookup, instruction: "Clarify the description." },
+    {
+      generate: generated({
+        summary: "Clarified.",
+        operations: [
+          current.operations[0],
+          { ...lookup, description: "Find one order for this chat." },
+        ],
+      }),
+    },
+  );
+  assert.equal(kept.draft.operations[1].readOnly, true);
+  for (const changed of [
+    { ...lookup, readOnly: false },
+    { ...lookup, parameters: [{ ...lookup.parameters[0], source: "model" }] },
+  ]) {
+    await assert.rejects(
+      proposeCustomHttpIntegrationEdit(
+        { current: withLookup, instruction: "Change it." },
+        {
+          generate: generated({
+            summary: "Changed.",
+            operations: [current.operations[0], changed],
+          }),
+        },
+      ),
+      /only a person can edit/,
+    );
+  }
 });
 
 test("instructions and documentation are redacted before reaching Codex", async () => {

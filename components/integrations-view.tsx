@@ -81,6 +81,8 @@ import type {
   CustomHttpIntegrationDraft,
   Integration,
   IntegrationCatalogItem,
+  IntegrationHttpMethod,
+  IntegrationParameterSource,
   IntegrationsPageData,
 } from "@/lib/types";
 import { cn, formatDateTime } from "@/lib/utils";
@@ -93,10 +95,17 @@ type EditorTarget = {
 type EditableHttpParameter = {
   editorKey: string;
   name: string;
-  location: "path" | "query";
+  location: "path" | "query" | "body";
   type: "string" | "number" | "integer" | "boolean";
   required: boolean;
   description: string;
+  source: IntegrationParameterSource;
+};
+
+const parameterSourceLabels: Record<IntegrationParameterSource, string> = {
+  model: "Agent provides it",
+  conversation_ref: "Conversation reference (Slab)",
+  trigger_sender_email: "Email sender (Slab)",
 };
 
 type EditableHttpOperation = {
@@ -105,7 +114,8 @@ type EditableHttpOperation = {
   key: string;
   name: string;
   description: string;
-  method: "GET" | "HEAD";
+  method: IntegrationHttpMethod;
+  readOnly: boolean;
   path: string;
   responsePath: string;
   maxResponseBytes: string;
@@ -158,9 +168,7 @@ export function IntegrationsView({
           role={googleResult === "failed" ? "alert" : "status"}
           className={cn(
             "mb-5 flex items-start gap-2 border-y px-1 py-3 text-sm",
-            googleResult === "failed"
-              ? "text-destructive"
-              : "text-foreground",
+            googleResult === "failed" ? "text-destructive" : "text-foreground",
           )}
         >
           {googleResult === "connected" ? (
@@ -242,7 +250,13 @@ export function IntegrationsView({
         </div>
       </section>
 
-      {editor?.catalog.provider === "whatsapp" && <WhatsAppIntegrationEditor agents={initialData.agents} onSaved={updateIntegration} onOpenChange={(open) => !open && setEditor(null)} />}
+      {editor?.catalog.provider === "whatsapp" && (
+        <WhatsAppIntegrationEditor
+          agents={initialData.agents}
+          onSaved={updateIntegration}
+          onOpenChange={(open) => !open && setEditor(null)}
+        />
+      )}
       {(editor?.catalog.provider === "posthog" ||
         editor?.catalog.provider === "lemonsqueezy") && (
         <PostHogEditor
@@ -354,7 +368,12 @@ function LemonSqueezyMark() {
 }
 
 function ProviderMark({ provider }: { provider: Integration["provider"] }) {
-  if (provider === "whatsapp") return <div className="grid size-8 place-items-center rounded-md bg-emerald-600/10 text-emerald-600"><MessageCircle className="size-4" /></div>;
+  if (provider === "whatsapp")
+    return (
+      <div className="grid size-8 place-items-center rounded-md bg-emerald-600/10 text-emerald-600">
+        <MessageCircle className="size-4" />
+      </div>
+    );
   if (provider === "posthog") return <BrandMark />;
   if (provider === "lemonsqueezy") return <LemonSqueezyMark />;
   if (provider === "google_analytics") {
@@ -438,15 +457,16 @@ function ActiveCard({
                 ? "US Cloud"
                 : "EU Cloud"
               : integration.provider === "lemonsqueezy"
-                ? integration.accountName ?? "Store"
-              : integration.provider === "google_analytics"
-                ? "Google · GA4"
-                : integration.provider === "google_search_console"
-                  ? "Google · Search"
-                  : integration.provider === "whatsapp" ? integration.accountEmail ?? "WhatsApp"
-                  : integration.provider === "custom_mcp"
-                    ? "MCP"
-                    : "HTTP API"}
+                ? (integration.accountName ?? "Store")
+                : integration.provider === "google_analytics"
+                  ? "Google · GA4"
+                  : integration.provider === "google_search_console"
+                    ? "Google · Search"
+                    : integration.provider === "whatsapp"
+                      ? (integration.accountEmail ?? "WhatsApp")
+                      : integration.provider === "custom_mcp"
+                        ? "MCP"
+                        : "HTTP API"}
           </p>
         </div>
       </div>
@@ -688,21 +708,23 @@ function PostHogEditor({
                 />
               </label>
               {lemon ? null : (
-              <label className="grid gap-2 text-sm font-semibold">
-                Datacenter
-                <Select
-                  value={datacenter}
-                  onValueChange={(value) => setDatacenter(value as "us" | "eu")}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="us">US Cloud</SelectItem>
-                    <SelectItem value="eu">EU Cloud</SelectItem>
-                  </SelectContent>
-                </Select>
-              </label>
+                <label className="grid gap-2 text-sm font-semibold">
+                  Datacenter
+                  <Select
+                    value={datacenter}
+                    onValueChange={(value) =>
+                      setDatacenter(value as "us" | "eu")
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="us">US Cloud</SelectItem>
+                      <SelectItem value="eu">EU Cloud</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </label>
               )}
             </div>
             <div className="mt-3 flex items-start gap-2 rounded-lg bg-muted/60 p-3 text-xs leading-5 text-muted-foreground">
@@ -883,6 +905,7 @@ function CustomHttpEditor({
           name: operation.name,
           description: operation.description || "",
           method: operation.method,
+          readOnly: operation.readOnly,
           path: operation.path,
           responsePath: operation.responsePath ?? "",
           maxResponseBytes: String(operation.maxResponseBytes ?? 32768),
@@ -891,6 +914,7 @@ function CustomHttpEditor({
             editorKey: `${operation.id || `saved-operation-${operationIndex}`}-parameter-${parameterIndex}`,
             ...parameter,
             description: parameter.description ?? "",
+            source: parameter.source ?? "model",
           })),
         }))
       : [
@@ -900,6 +924,7 @@ function CustomHttpEditor({
             name: "",
             description: "",
             method: "GET",
+            readOnly: true,
             path: "",
             responsePath: "",
             maxResponseBytes: "32768",
@@ -950,6 +975,9 @@ function CustomHttpEditor({
           name: operation.name.trim(),
           description: operation.description.trim(),
           method: operation.method,
+          ...(operation.method === "POST"
+            ? { readOnly: operation.readOnly }
+            : {}),
           path: operation.path.trim(),
           parameters: operation.parameters
             .filter((parameter) => parameter.name.trim())
@@ -960,6 +988,9 @@ function CustomHttpEditor({
               required: parameter.location === "path" || parameter.required,
               ...(parameter.description.trim()
                 ? { description: parameter.description.trim() }
+                : {}),
+              ...(parameter.source !== "model"
+                ? { source: parameter.source }
                 : {}),
             })),
           ...(operation.responsePath.trim()
@@ -1050,6 +1081,7 @@ function CustomHttpEditor({
             type: "string",
             required: false,
             description: "",
+            source: "model",
           },
         ],
       };
@@ -1095,6 +1127,7 @@ function CustomHttpEditor({
         name: "",
         description: "",
         method: "GET",
+        readOnly: true,
         path: "",
         responsePath: "",
         maxResponseBytes: "32768",
@@ -1126,6 +1159,7 @@ function CustomHttpEditor({
           name: operation.name,
           description: operation.description,
           method: operation.method,
+          readOnly: operation.method !== "POST" || operation.readOnly === true,
           path: operation.path,
           responsePath: operation.responsePath ?? "",
           maxResponseBytes: String(operation.maxResponseBytes),
@@ -1135,6 +1169,7 @@ function CustomHttpEditor({
             editorKey: `imported-operation-${operationIndex}-parameter-${parameterIndex}`,
             ...parameter,
             description: parameter.description ?? "",
+            source: parameter.source ?? "model",
           })),
         })),
       );
@@ -1179,6 +1214,7 @@ function CustomHttpEditor({
           name: operation.name,
           description: operation.description,
           method: operation.method,
+          readOnly: operation.method !== "POST" || operation.readOnly === true,
           path: operation.path,
           responsePath: operation.responsePath ?? "",
           maxResponseBytes: String(operation.maxResponseBytes),
@@ -1194,6 +1230,7 @@ function CustomHttpEditor({
               ),
             ...parameter,
             description: parameter.description ?? "",
+            source: parameter.source ?? "model",
           })),
         };
       },
@@ -1248,6 +1285,7 @@ function CustomHttpEditor({
                 name: operation.name,
                 description: operation.description,
                 method: operation.method,
+                readOnly: operation.readOnly,
                 path: operation.path,
                 parameters: operation.parameters.map((parameter) => ({
                   name: parameter.name,
@@ -1255,6 +1293,9 @@ function CustomHttpEditor({
                   type: parameter.type,
                   required: parameter.required,
                   description: parameter.description,
+                  ...(parameter.source !== "model"
+                    ? { source: parameter.source }
+                    : {}),
                 })),
                 responsePath: operation.responsePath || undefined,
                 maxResponseBytes:
@@ -1484,7 +1525,9 @@ function CustomHttpEditor({
                         value={operation.method}
                         onValueChange={(value) =>
                           setOperation(operationIndex, {
-                            method: value as "GET" | "HEAD",
+                            method: value as IntegrationHttpMethod,
+                            // A new POST is a write until declared read-only.
+                            readOnly: value !== "POST",
                           })
                         }
                       >
@@ -1494,9 +1537,31 @@ function CustomHttpEditor({
                         <SelectContent>
                           <SelectItem value="GET">GET</SelectItem>
                           <SelectItem value="HEAD">HEAD</SelectItem>
+                          <SelectItem value="POST">POST</SelectItem>
                         </SelectContent>
                       </Select>
                     </label>
+                    {operation.method === "POST" ? (
+                      <label className="flex items-start justify-between gap-3 text-xs sm:col-span-2">
+                        <span>
+                          <span className="block font-semibold">
+                            Read-only lookup
+                          </span>
+                          <span className="mt-1 block text-muted-foreground">
+                            Turn on only when this POST has no side effects.
+                            Writes ask for approval by default.
+                          </span>
+                        </span>
+                        <Switch
+                          size="sm"
+                          checked={operation.readOnly}
+                          onCheckedChange={(readOnly) =>
+                            setOperation(operationIndex, { readOnly })
+                          }
+                          aria-label="Read-only lookup"
+                        />
+                      </label>
+                    ) : null}
                     <label className="grid gap-1 text-xs">
                       Operation name
                       <Input
@@ -1576,11 +1641,15 @@ function CustomHttpEditor({
                               value={parameter.location}
                               onValueChange={(value) =>
                                 setParameter(operationIndex, parameterIndex, {
-                                  location: value as "path" | "query",
+                                  location:
+                                    value as EditableHttpParameter["location"],
                                   required:
                                     value === "path"
                                       ? true
                                       : parameter.required,
+                                  ...(value === "path"
+                                    ? { source: "model" as const }
+                                    : {}),
                                 })
                               }
                             >
@@ -1590,6 +1659,41 @@ function CustomHttpEditor({
                               <SelectContent>
                                 <SelectItem value="path">Path</SelectItem>
                                 <SelectItem value="query">Query</SelectItem>
+                                {operation.method === "POST" ? (
+                                  <SelectItem value="body">
+                                    JSON body
+                                  </SelectItem>
+                                ) : null}
+                              </SelectContent>
+                            </Select>
+                          </label>
+                          <label className="grid gap-1 text-xs">
+                            Value
+                            <Select
+                              value={parameter.source}
+                              onValueChange={(value) =>
+                                setParameter(operationIndex, parameterIndex, {
+                                  source: value as IntegrationParameterSource,
+                                  ...(value !== "model"
+                                    ? { type: "string" as const }
+                                    : {}),
+                                })
+                              }
+                              disabled={parameter.location === "path"}
+                            >
+                              <SelectTrigger>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {(
+                                  Object.keys(
+                                    parameterSourceLabels,
+                                  ) as IntegrationParameterSource[]
+                                ).map((source) => (
+                                  <SelectItem key={source} value={source}>
+                                    {parameterSourceLabels[source]}
+                                  </SelectItem>
+                                ))}
                               </SelectContent>
                             </Select>
                           </label>
@@ -1763,11 +1867,10 @@ function CustomHttpEditor({
                             .filter(Boolean)
                             .map((operationKey) => {
                               const toolKey = `${slug}__${normalizeIntegrationToolKey(operationKey)}`;
-                              const selected =
-                                integrationToolIsGranted(
-                                  permissions[agent.id] ?? [],
-                                  toolKey,
-                                );
+                              const selected = integrationToolIsGranted(
+                                permissions[agent.id] ?? [],
+                                toolKey,
+                              );
                               return (
                                 <label
                                   key={toolKey}
@@ -2110,12 +2213,11 @@ function CustomMcpEditor({
                       <div className="mt-3 grid gap-2">
                         {toolEntries.length ? (
                           toolEntries.map(({ tool, short, full }) => {
-                            const isChecked =
-                              integrationToolIsGranted(
-                                selected,
-                                short,
-                                full,
-                              );
+                            const isChecked = integrationToolIsGranted(
+                              selected,
+                              short,
+                              full,
+                            );
                             return (
                               <label
                                 key={tool.name}
