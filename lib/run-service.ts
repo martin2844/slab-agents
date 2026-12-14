@@ -36,7 +36,9 @@ import type { WorkRunPreflightResult } from "@/lib/work-run-preflight";
 import {
   assertRuntimeSelectable,
   resolveRuntimeModel,
+  runtimeIds,
 } from "@/lib/runtime-config";
+import { isFallbackFailure, nextFallbackRuntime } from "@/lib/runtime-fallback";
 import {
   admitRunBudget,
   observeRunUsage,
@@ -67,6 +69,54 @@ function runtimeFailure(data: Record<string, unknown>) {
     code: "UNKNOWN_RUNTIME_ERROR",
     message: typeof error === "string" ? error : "Runner failed.",
   };
+}
+
+const runtimeIdCount = runtimeIds.length;
+
+/** Event types that mean the runtime already acted on the outside world. */
+const sideEffectEventTypes = new Set([
+  "tool_started",
+  "tool_completed",
+  "tool_failed",
+  "approval_required",
+]);
+
+/**
+ * Decide whether a failed runner attempt moves to the next runtime in the
+ * workspace fallback order. A fallback only happens when the provider failed
+ * before the agent used any tool, so the new runtime never repeats an action
+ * (a WhatsApp reply, an email, a Work update) the failed one already took.
+ */
+function planRuntimeFallback(input: {
+  run: { id: string; mode: string };
+  failureCode: string;
+  failedRunnerRunId: string;
+  activeRuntime: { runtime: string };
+  budgetLimited: boolean;
+}) {
+  if (!isFallbackFailure(input.failureCode)) return null;
+  // Coding stages run on the dedicated code runner with a stage thread.
+  if (input.run.mode === "code_stage") return null;
+  // Budget reservations are priced for the original runtime and model.
+  if (input.budgetLimited) return null;
+  const events = runRepository.listRunEvents(input.run.id);
+  const actedOnWorld = events.some(
+    ({ type, payload }) =>
+      sideEffectEventTypes.has(type) &&
+      (payload as Record<string, unknown>).runnerRunId ===
+        input.failedRunnerRunId,
+  );
+  if (actedOnWorld) return null;
+  const previous = events.filter(({ type }) => type === "runtime_fallback");
+  const tried = [
+    input.activeRuntime.runtime,
+    ...previous.flatMap(({ payload }) => {
+      const value = payload as Record<string, unknown>;
+      return [String(value.fromRuntime ?? ""), String(value.toRuntime ?? "")];
+    }),
+  ];
+  const next = nextFallbackRuntime(tried);
+  return next ? { ...next, sequence: previous.length + 1 } : null;
 }
 
 function browserEvent(
@@ -488,6 +538,14 @@ export async function* executeRun(
     let runtimeThreadId = runtimeThreadPlan.runtimeThreadId;
     let runtimeContinuity = runtimeThreadPlan.continuity;
     let completed = false;
+    let activeRuntime = {
+      runtime: leasedRun.runtime,
+      model: leasedRun.model,
+      reasoningEffort: leasedRun.reasoningEffort,
+    };
+    const budgetLimited =
+      budgetAdmission.runtimeBudget.maxTokens !== null ||
+      budgetAdmission.runtimeBudget.maxCostUsd !== null;
     const contextProfilePersistence: Promise<void>[] = [];
     let modelCallIndex = persistedProgress.modelCallIndex;
     const runtimeSelectionPersisted = withImmediateTransaction(() => {
@@ -504,7 +562,9 @@ export async function* executeRun(
 
     try {
       const messages = conversationRepository.listMessages(thread.id);
-      for (let attempt = 0; attempt < 2 && !completed; attempt += 1) {
+      // One thread rehydration plus one attempt per fallback runtime.
+      const maxAttempts = 2 + runtimeIdCount;
+      for (let attempt = 0; attempt < maxAttempts && !completed; attempt += 1) {
         if (!lease.isCurrent()) return;
         const attemptRunnerRunId = runnerRunId;
         const runnerIdentityPersisted = withImmediateTransaction(() => {
@@ -527,9 +587,9 @@ export async function* executeRun(
           controlPlaneRunId: run.id,
           agent: {
             ...agent,
-            runtime: run.runtime,
-            model: run.model,
-            reasoningEffort: run.reasoningEffort,
+            runtime: activeRuntime.runtime,
+            model: activeRuntime.model,
+            reasoningEffort: activeRuntime.reasoningEffort,
           },
           thread: { ...thread, runtimeThreadId },
           messages,
@@ -672,7 +732,7 @@ export async function* executeRun(
                   conversationRepository.setRuntimeThread(
                     thread.id,
                     createdThreadId,
-                    run.runtime,
+                    activeRuntime.runtime,
                   );
                 }
               }
@@ -809,6 +869,58 @@ export async function* executeRun(
                   runnerRunId: rehydratedRunnerRunId,
                 };
               }
+              const fallback = planRuntimeFallback({
+                run,
+                failureCode: failure.code,
+                failedRunnerRunId: eventRunnerRunId,
+                activeRuntime,
+                budgetLimited,
+              });
+              if (fallback) {
+                const fallbackRunnerRunId = `${run.id}-fallback-${fallback.sequence}`;
+                if (
+                  runRepository.updateRunRunnerCursor(
+                    run.id,
+                    leaseOwner,
+                    fallbackRunnerRunId,
+                    0,
+                    true,
+                  ) !== 1 ||
+                  runRepository.switchRunRuntime(
+                    run.id,
+                    leaseOwner,
+                    fallback.runtime,
+                    fallback.model,
+                    "default",
+                  ) !== 1
+                ) {
+                  throw new Error(
+                    "Runner identity could not be reset for runtime fallback.",
+                  );
+                }
+                const payload = {
+                  fromRuntime: activeRuntime.runtime,
+                  fromModel: activeRuntime.model,
+                  toRuntime: fallback.runtime,
+                  toModel: fallback.model,
+                  failureCode: failure.code,
+                  error: failure.message,
+                  previousRunnerRunId: eventRunnerRunId,
+                  runnerRunId: fallbackRunnerRunId,
+                };
+                runRepository.addRunEvent(run.id, "runtime_fallback", payload);
+                return {
+                  action: "fallback" as const,
+                  runnerRunId: fallbackRunnerRunId,
+                  runtime: fallback.runtime,
+                  model: fallback.model,
+                  browser: {
+                    type: "runtime_fallback",
+                    runId: run.id,
+                    ...payload,
+                  },
+                };
+              }
               const budgetOutcome =
                 failure.code === "RUNTIME_BUDGET_EXCEEDED"
                   ? markBudgetExceeded(run.id)
@@ -924,6 +1036,20 @@ export async function* executeRun(
           if ("browser" in outcome && outcome.browser) {
             yield outcome.browser;
           }
+          if (outcome.action === "fallback") {
+            runnerRunId = outcome.runnerRunId;
+            runnerEventCursor = 0;
+            runtimeThreadId = null;
+            runtimeContinuity = "fresh";
+            assistantBody = "";
+            activeRuntime = {
+              runtime: outcome.runtime,
+              model: outcome.model,
+              reasoningEffort: "default",
+            };
+            rehydrateThread = true;
+            break;
+          }
           if (outcome.action === "rehydrate") {
             runnerRunId = outcome.runnerRunId;
             runnerEventCursor = 0;
@@ -941,7 +1067,8 @@ export async function* executeRun(
             // Chats always; other runs (not coding stages) when autonomy turns on memory from every run.
             const remember =
               run.mode === "chat" ||
-              (run.mode !== "code_stage" && allows("memory_all_runs", agent.id));
+              (run.mode !== "code_stage" &&
+                allows("memory_all_runs", agent.id));
             if (remember && memoryRecall.provider === "honcho") {
               scheduleMemoryRecording(
                 {

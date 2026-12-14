@@ -17,6 +17,7 @@ export const settingKeys = [
   "honcho_api_key",
   "honcho_workspace_id",
   "memory_max_context_tokens",
+  "runtime_fallback_order",
 ] as const;
 export type SettingKey = (typeof settingKeys)[number];
 
@@ -34,6 +35,7 @@ const defaults: Record<SettingKey, string> = {
   honcho_workspace_id: process.env.HONCHO_WORKSPACE_ID ?? "slab",
   memory_max_context_tokens:
     process.env.MEMORY_MAX_CONTEXT_TOKENS ?? "900",
+  runtime_fallback_order: process.env.SLAB_RUNTIME_FALLBACK_ORDER ?? "",
 };
 
 const secretSettingKeys = new Set<SettingKey>([

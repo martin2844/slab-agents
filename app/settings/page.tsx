@@ -8,6 +8,7 @@ import { getSetupStatus } from "@/lib/setup";
 import { authStatus } from "@/lib/auth/service";
 import { configuredPublicOrigin } from "@/lib/request-origin";
 import { listRuntimeCatalog } from "@/lib/runtime-service";
+import { getRuntimeFallbackOrder } from "@/lib/runtime-fallback";
 import { getBudgetConfiguration } from "@/lib/budget-control";
 import { getOperatorNotificationState } from "@/lib/operator-notification-service";
 import { parseSettingsPage } from "@/lib/settings-navigation";
@@ -48,6 +49,7 @@ export default async function SettingsPage({
       }
       calendarCallbackOrigin={configuredPublicOrigin()}
       initialRuntimes={await listRuntimeCatalog()}
+      initialRuntimeFallbackOrder={getRuntimeFallbackOrder()}
       initialBudget={getBudgetConfiguration()}
     />
   );

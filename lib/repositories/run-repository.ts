@@ -165,6 +165,20 @@ export const runRepository = {
     );
     return runRepository.getRun(id);
   },
+  /** Move a leased run to another runtime (provider fallback). */
+  switchRunRuntime(
+    id: string,
+    leaseOwner: string,
+    runtime: string,
+    model: string,
+    reasoningEffort: Run["reasoningEffort"],
+  ) {
+    return db
+      .prepare(
+        "UPDATE runs SET runtime=?,model=?,reasoning_effort=? WHERE id=? AND lease_owner=?",
+      )
+      .run(runtime, model, reasoningEffort, id, leaseOwner).changes;
+  },
   updateRunRunnerCursor(
     id: string,
     leaseOwner: string,
