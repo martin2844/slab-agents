@@ -18,8 +18,20 @@ export const runtimeIds = [
   "direct_api",
   "openrouter",
   "gemini",
+  "deepseek",
 ] as const;
 export type RuntimeId = (typeof runtimeIds)[number];
+
+/** DeepSeek's fixed OpenAI-compatible endpoint (api-docs.deepseek.com). */
+export const DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+
+/** Runtimes that take a Slab-stored API key. */
+const apiKeyRuntimeLabels: Partial<Record<RuntimeId, string>> = {
+  claude: "an Anthropic API key",
+  direct_api: "an API key",
+  openrouter: "an OpenRouter API key",
+  deepseek: "a DeepSeek API key",
+};
 
 export const runtimeBudgetCapabilities: Record<
   RuntimeId,
@@ -58,6 +70,12 @@ export const runtimeBudgetCapabilities: Record<
     nativeTokenLimit: false,
     nativeCostLimit: false,
     incrementalTokenUsage: false,
+    incrementalCostUsage: false,
+  },
+  deepseek: {
+    nativeTokenLimit: false,
+    nativeCostLimit: false,
+    incrementalTokenUsage: true,
     incrementalCostUsage: false,
   },
 };
@@ -104,6 +122,22 @@ export const runtimeDefaults: Record<
     defaultModel: "default",
     models: ["default"],
   },
+  deepseek: {
+    runtimeId: "deepseek",
+    enabled: false,
+    authMode: "api_key",
+    defaultModel: "deepseek-flash",
+    models: ["deepseek-flash", "deepseek-v4-pro"],
+  },
+};
+
+const runtimeDisplayNames: Record<RuntimeId, string> = {
+  codex: "Codex",
+  claude: "Claude",
+  direct_api: "Direct API",
+  openrouter: "OpenRouter",
+  gemini: "Gemini",
+  deepseek: "DeepSeek",
 };
 
 export function isRuntimeId(value: string): value is RuntimeId {
@@ -118,8 +152,18 @@ export function getRuntimeConfig(runtimeId: RuntimeId): RuntimeConfigRecord {
   return {
     ...defaults,
     credentialCiphertext: null,
-    baseUrl: runtimeId === "direct_api" ? "https://api.openai.com/v1" : null,
-    apiFormat: runtimeId === "direct_api" ? "responses" : null,
+    baseUrl:
+      runtimeId === "direct_api"
+        ? "https://api.openai.com/v1"
+        : runtimeId === "deepseek"
+          ? DEEPSEEK_BASE_URL
+          : null,
+    apiFormat:
+      runtimeId === "direct_api"
+        ? "responses"
+        : runtimeId === "deepseek"
+          ? "chat_completions"
+          : null,
     openrouterRequireParameters: true,
     openrouterDataCollection: "deny",
     openrouterZdr: true,
@@ -154,19 +198,10 @@ export function saveRuntimeConfiguration(input: {
     ? encryptLocalSecret(apiKey)
     : current.credentialCiphertext;
   const enabled = input.enabled ?? current.enabled;
-  if (input.runtimeId === "claude" && enabled && !credentialCiphertext) {
+  const keyLabel = apiKeyRuntimeLabels[input.runtimeId];
+  if (keyLabel && enabled && !credentialCiphertext) {
     throw new OperationalError(
-      "Configure an Anthropic API key before enabling Claude.",
-    );
-  }
-  if (input.runtimeId === "direct_api" && enabled && !credentialCiphertext) {
-    throw new OperationalError(
-      "Configure an API key before enabling Direct API.",
-    );
-  }
-  if (input.runtimeId === "openrouter" && enabled && !credentialCiphertext) {
-    throw new OperationalError(
-      "Configure an OpenRouter API key before enabling OpenRouter.",
+      `Configure ${keyLabel} before enabling ${runtimeDisplayNames[input.runtimeId]}.`,
     );
   }
   const baseUrl =
@@ -277,12 +312,7 @@ export function resolveRuntimeModel(runtimeId: string, model: string) {
 }
 
 export function getRuntimeAuthentication(runtimeId: string) {
-  if (
-    runtimeId !== "claude" &&
-    runtimeId !== "direct_api" &&
-    runtimeId !== "openrouter"
-  )
-    return null;
+  if (!isRuntimeId(runtimeId) || !apiKeyRuntimeLabels[runtimeId]) return null;
   const config = getRuntimeConfig(runtimeId);
   if (!config.enabled || !config.credentialCiphertext) {
     throw new OperationalError(

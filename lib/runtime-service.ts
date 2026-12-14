@@ -8,6 +8,7 @@ import { OperationalError } from "@/lib/operational-error";
 
 import { decryptLocalSecret } from "@/lib/secrets";
 import {
+  DEEPSEEK_BASE_URL,
   getRuntimeConfig,
   runtimeIds,
   saveRuntimeConfiguration,
@@ -64,6 +65,13 @@ const fallbackDefinitions: Record<
     displayName: "Gemini CLI",
     stability: "experimental",
     authModes: ["oauth"],
+    capabilities: {},
+  },
+  deepseek: {
+    id: "deepseek",
+    displayName: "DeepSeek",
+    stability: "experimental",
+    authModes: ["api_key"],
     capabilities: {},
   },
 };
@@ -321,33 +329,35 @@ export async function testRuntime(
       )
         throw new RuntimeConfigurationChangedError();
     } else {
-      if (!config.credentialCiphertext || !config.baseUrl) {
+      const deepseek = runtimeId === "deepseek";
+      const provider = deepseek ? "DeepSeek" : "Direct API";
+      const baseUrl = deepseek ? DEEPSEEK_BASE_URL : config.baseUrl;
+      if (!config.credentialCiphertext || !baseUrl) {
         throw new OperationalError(
-          "Configure a Direct API endpoint and API key first.",
+          deepseek
+            ? "Configure a DeepSeek API key first."
+            : "Configure a Direct API endpoint and API key first.",
         );
       }
-      const response = await fetcher(
-        `${config.baseUrl.replace(/\/$/, "")}/models`,
-        {
-          headers: {
-            Authorization: `Bearer ${decryptLocalSecret(config.credentialCiphertext)}`,
-            Accept: "application/json",
-          },
-          signal: AbortSignal.timeout(10_000),
-          cache: "no-store",
-          redirect: "manual",
+      const response = await fetcher(`${baseUrl.replace(/\/$/, "")}/models`, {
+        headers: {
+          Authorization: `Bearer ${decryptLocalSecret(config.credentialCiphertext)}`,
+          Accept: "application/json",
         },
-      );
+        signal: AbortSignal.timeout(10_000),
+        cache: "no-store",
+        redirect: "manual",
+      });
       if (response.status >= 300 && response.status < 400) {
         throw new OperationalError(
-          "Direct API model discovery refused a redirect.",
+          `${provider} model discovery refused a redirect.`,
         );
       }
       if (!response.ok) {
         throw new OperationalError(
           response.status === 401 || response.status === 403
             ? "The provider rejected the configured API key."
-            : `Direct API model discovery returned ${response.status}.`,
+            : `${provider} model discovery returned ${response.status}.`,
         );
       }
       const payload = (await readJsonLimited(response)) as {
@@ -359,7 +369,7 @@ export async function testRuntime(
         .slice(0, 200);
       if (discovered.length === 0) {
         throw new OperationalError(
-          "Direct API did not report any usable models.",
+          `${provider} did not report any usable models.`,
         );
       }
       const models = [...new Set(discovered)];
@@ -372,7 +382,9 @@ export async function testRuntime(
             ? config.defaultModel
             : models[0],
           status: "connected",
-          detail: `${models.length} provider models available through ${config.apiFormat ?? "responses"}.`,
+          detail: deepseek
+            ? `${models.length} DeepSeek models available.`
+            : `${models.length} provider models available through ${config.apiFormat ?? "responses"}.`,
           checkedAt,
         })
       )

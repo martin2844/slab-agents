@@ -98,6 +98,12 @@ const runnerUrl = () => getSetting("runner_url").replace(/\/$/, "");
 /** "agent" is the default Slab Runner; "code" is slab-runner-code (coding stage runs). */
 export type RunnerTarget = "agent" | "code";
 
+/**
+ * Runtimes whose runner adapter keeps no conversation between turns: every
+ * chat turn must carry the recent product conversation.
+ */
+const statelessRuntimes = new Set(["direct_api", "openrouter", "deepseek"]);
+
 function targetUrl(target: RunnerTarget) {
   return target === "code" ? codeRunnerUrl() : runnerUrl();
 }
@@ -729,7 +735,8 @@ export async function startRunnerRun(
   const combinedInstructions = instructionParts.join("\n\n");
   const shouldRehydrateConversation =
     input.execution.mode === "chat" &&
-    (!input.thread.runtimeThreadId || input.agent.runtime === "direct_api");
+    (!input.thread.runtimeThreadId ||
+      statelessRuntimes.has(input.agent.runtime));
   const context = shouldRehydrateConversation
     ? contextMessages
         .filter(({ role }) => role === "user" || role === "assistant")
