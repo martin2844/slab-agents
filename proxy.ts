@@ -27,6 +27,8 @@ export async function proxy(request: NextRequest) {
   if (!authenticationRequired()) return NextResponse.next();
 
   const { pathname, search } = request.nextUrl;
+  // The messaging API authenticates every call with a scoped application key.
+  if (/^\/api\/v1\/whatsapp\/(status|messages(?:\/[a-f0-9-]+)?)$/.test(pathname)) return NextResponse.next();
   if (publicPaths.has(pathname) || internalMcpPath(pathname)) {
     return NextResponse.next();
   }

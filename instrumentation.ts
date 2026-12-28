@@ -8,6 +8,8 @@ export async function register() {
     const { startWorkCoordinator } = await import("@/lib/work-coordination");
     const { startCodingOrchestrator } = await import("@/lib/coding/orchestrator");
     const { startTelegram } = await import("@/lib/telegram/service");
+    const { startWhatsAppWorker } = await import("@/lib/whatsapp-api/worker");
+    startWhatsAppWorker();
     startRunDispatcher();
     startScheduler();
     startWorkCoordinator();

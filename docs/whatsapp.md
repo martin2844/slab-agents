@@ -30,3 +30,5 @@ development can set `SLAB_WAHA_URL` and `SLAB_WAHA_API_KEY_FILE` server-side.
 WAHA uses an unofficial WhatsApp client. WhatsApp may disconnect or restrict the
 account. Accounts that require an additional passkey cannot complete that step
 through this QR-only UI.
+
+See the [messaging API](whatsapp-api.md) for server applications, access keys and signed callbacks.
