@@ -1,5 +1,6 @@
 "use client";
 
+import { WhatsAppApps } from "@/components/whatsapp-apps";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -325,6 +326,7 @@ export function WhatsAppIntegrationEditor({
                 </div>
               )}
             </section>
+            <WhatsAppApps connected={!!connected} />
             {data.integration && (
               <section aria-label="WhatsApp agent permissions">
                 <Button variant="outline" asChild className="mb-4">

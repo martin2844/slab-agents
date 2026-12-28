@@ -1,4 +1,5 @@
 import "server-only";
+import { routeCommand } from "@/lib/repositories/whatsapp-api-repository";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { DomainError } from "@/lib/api";
@@ -90,6 +91,8 @@ export async function receiveWhatsAppWebhook(request: Request) {
     return { accepted: false };
   // Received voice notes and images are transcribed/described by the media
   // worker before the turn runs; until then the caption (if any) is stored.
+  if (!message.fromMe && !message.hasMedia && routeCommand(event.data.me.id, chatId!, message))
+    return { accepted: true };
   const mediaPending = !!message.hasMedia && !message.fromMe;
   const caption = message.body?.slice(0, 8000) ?? "";
   const text = mediaPending

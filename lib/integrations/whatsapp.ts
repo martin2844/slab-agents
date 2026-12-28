@@ -1,4 +1,5 @@
 import "server-only";
+import { revokeAccountApps } from "@/lib/repositories/whatsapp-api-repository";
 
 import { createHmac, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -203,6 +204,7 @@ export function syncWhatsAppAccount(
           lastTestedAt: new Date().toISOString(),
         },
       );
+    if (current?.config.accountEmail) revokeAccountApps(current.config.accountEmail);
     return integrationRepository.saveIntegration({
       ...(current
         ? {
@@ -271,6 +273,7 @@ async function performSessionChange(action: "connect" | "restart" | "unlink") {
     withImmediateTransaction(() => {
       const record =
         integrationRepository.getIntegrationRecordByProvider("whatsapp");
+      if (record?.config.accountEmail) revokeAccountApps(record.config.accountEmail);
       if (record)
         integrationRepository.saveIntegration({
           ...record,

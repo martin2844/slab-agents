@@ -111,6 +111,11 @@ export async function DELETE(
     if (!current) {
       throw notFound("Integration not found.");
     }
+    if (current.provider === "whatsapp") {
+      throw badRequest(
+        "Use Unlink in WhatsApp settings to disconnect the account and revoke its application keys.",
+      );
+    }
     const agentIds = Object.entries(current.permissions)
       .filter(([, tools]) => tools.length > 0)
       .map(([agentId]) => agentId);
