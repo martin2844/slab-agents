@@ -9,6 +9,7 @@ import {
 } from "@/lib/integrations/whatsapp";
 import {
   callbacks,
+  directPhone,
   withinSchedule,
   claimJob,
   finishJob,
@@ -45,24 +46,27 @@ async function notify(app: App, event: Record<string, unknown>) {
     },
   });
   await response.body?.cancel();
-  if (response.status === 410) return false;
+  if (response.status === 410 && event.event === "whatsapp.message.authorize")
+    return false;
   if (response.status !== 204) throw Error("Callback not acknowledged");
   return true;
 }
-async function resolveNumber(chat: string) {
-  if (chat.endsWith("@c.us")) return "+" + chat.split("@")[0];
-  // A privacy ID is never itself a phone number.
-  for (let offset = 0; offset < 10000; offset += 1000) {
-    const page = await wahaRequest(
-      `/api/${whatsappSession}/lids?limit=1000&offset=${offset}`,
-    );
-    if (!Array.isArray(page)) break;
-    const pn = page.find((row) => row?.lid === chat)?.pn;
-    if (typeof pn === "string" && /^\d{7,15}@c\.us$/.test(pn))
-      return "+" + pn.split("@")[0];
-    if (page.length < 1000) break;
-  }
-  throw Error("No number for this sender yet");
+async function resolveNumber(
+  chat: string,
+  offset: number,
+): Promise<string | number | null> {
+  if (!chat.endsWith("@lid")) return directPhone(chat);
+  // Read one page per lease. Resume at the next page, or restart after the
+  // directory ends so that newly synced contacts can be found on a later pass.
+  const limit = 1000;
+  const page = await wahaRequest(
+    `/api/${whatsappSession}/lids?limit=${limit}&offset=${offset}`,
+  );
+  if (!Array.isArray(page)) throw Error("Invalid number directory");
+  const pn = page.find((row) => row?.lid === chat)?.pn;
+  const number = typeof pn === "string" ? directPhone(pn) : null;
+  if (number) return number;
+  return page.length < limit ? 0 : offset + page.length;
 }
 
 export async function processWhatsAppJob() {
@@ -77,7 +81,15 @@ export async function processWhatsAppJob() {
     }
     const value = JSON.parse(decryptLocalSecret(job.payload));
     if (job.kind === "inbound") {
-      const from = await resolveNumber(value.chatId);
+      const from = await resolveNumber(value.chatId, job.lid_offset);
+      if (from === null) {
+        finishJob(job, "cancelled");
+        return true;
+      }
+      if (typeof from === "number") {
+        retryJob(job, from);
+        return true;
+      }
       await notify(app, {
         event: "whatsapp.message.received",
         id: job.id,

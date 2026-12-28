@@ -29,6 +29,7 @@ export type Job = {
   status: string;
   expires: number;
   attempts: number;
+  lid_offset: number;
 };
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 export function currentAccount() {
@@ -204,6 +205,11 @@ export function revokeApp(id: string) {
   });
 }
 const phone = z.string().regex(/^\+[1-9]\d{6,14}$/);
+export function directPhone(chatId: string): string | null {
+  if (!chatId.endsWith("@c.us")) return null;
+  const number = "+" + chatId.slice(0, -5);
+  return phone.safeParse(number).success ? number : null;
+}
 export const messageSchema = z
   .object({
     to: phone,
@@ -244,7 +250,12 @@ function enqueue(
       .get(app.id, kind, key) as Job | undefined;
     if (prior) {
       if (prior.fingerprint !== hash && kind === "outbound")
-        throw conflict("Idempotency key already used with different content.");
+        throw new DomainError(
+          "IDEMPOTENCY_CONFLICT",
+          "Idempotency key already used with different content.",
+          409,
+          { receiptId: prior.id },
+        );
       return receipt(prior);
     }
     if (!liveApp(app.id)) throw conflict("Application disconnected.");
@@ -313,10 +324,13 @@ export function routeCommand(
     return false;
   const now = Date.now(),
     sent = message.timestamp * 1000;
-  if (sent > now + 60000 || sent < now - 86400000) return false;
-  const command = body
-    .toUpperCase()
-    .replace(/^[ \t]*([A-Z0-9_-]+)[ \t]+[\w-]{6,128}$/, "$1 *");
+  // A delayed command still belongs to the app that was live when it was sent.
+  if (sent > now + 60000) return false;
+  const match = /^([a-z0-9_-]{2,36})(?:[ \t]+([a-z0-9_-]{6,128}))?$/i.exec(
+    body,
+  );
+  if (!match) return false;
+  const command = match[1]!.toUpperCase() + (match[2] ? " *" : "");
   const apps = db
     .prepare(
       "SELECT * FROM whatsapp_apps WHERE account=? AND revoked IS NULL AND created<=? AND commands<>''",
@@ -324,12 +338,15 @@ export function routeCommand(
     .all(account, sent + 999) as App[];
   const app = apps.find((a) => a.commands.split(",").includes(command));
   if (!app) return false;
+  // Consume reserved commands even when the sender cannot be a supported phone.
+  // Never send verification codes to an unrelated conversation automation.
+  if (!chatId.endsWith("@lid") && !directPhone(chatId)) return true;
   enqueue(
     app,
     "inbound",
     digest(message.id),
     { chatId, body, sent },
-    now + 7 * 86400000,
+    0, // Inbound commands must be acknowledged or explicitly revoked.
   );
   return true;
 }
@@ -342,16 +359,16 @@ export function claimJob() {
       "UPDATE whatsapp_jobs SET status='uncertain',payload=NULL WHERE status='sending' AND attempted<?",
     ).run(now - 90000);
     db.prepare(
-      "UPDATE whatsapp_jobs SET status='expired',payload=NULL WHERE status IN ('queued','checking') AND expires<=?",
+      "UPDATE whatsapp_jobs SET status='expired',payload=NULL WHERE kind='outbound' AND status IN ('queued','checking') AND expires<=?",
     ).run(now);
-    db.prepare("DELETE FROM whatsapp_jobs WHERE created<?").run(
-      now - 30 * 86400000,
-    );
+    db.prepare(
+      "DELETE FROM whatsapp_jobs WHERE created<? AND status NOT IN ('queued','checking','sending')",
+    ).run(now - 30 * 86400000);
     const job = db
       .prepare(
         `SELECT * FROM whatsapp_jobs j WHERE status IN ('queued','checking') AND due<=?
  AND (kind='inbound' OR NOT EXISTS (SELECT 1 FROM whatsapp_jobs i WHERE i.app=j.app AND i.kind='inbound' AND i.status IN ('queued','checking')))
- ORDER BY kind,due LIMIT 1`,
+ ORDER BY due,kind,created LIMIT 1`,
       )
       .get(now) as Job | undefined;
     if (!job) return;
@@ -398,11 +415,15 @@ export function finishJob(
   ).run(status, job.id, job.attempts);
 }
 
-export function retryJob(job: Job) {
+export function retryJob(job: Job, offset = job.lid_offset) {
   db.prepare(
-    "UPDATE whatsapp_jobs SET status='queued',due=? WHERE id=? AND attempts=? AND status='checking'",
+    "UPDATE whatsapp_jobs SET status='queued',due=?,lid_offset=? WHERE id=? AND attempts=? AND status='checking'",
   ).run(
-    Date.now() + Math.min(60000, 1000 * 2 ** Math.min(job.attempts, 6)),
+    Date.now() +
+      (offset > job.lid_offset
+        ? 0
+        : Math.min(60000, 1000 * 2 ** Math.min(job.attempts, 6))),
+    offset,
     job.id,
     job.attempts,
   );

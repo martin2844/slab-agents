@@ -44,6 +44,7 @@ test("Application messaging separates keys, reserves commands and never repeats 
     fail = false,
     attempts = 0;
   const events = [];
+  const offsets = [];
   const original = globalThis.fetch;
   t.after(async () => {
     globalThis.fetch = original;
@@ -60,6 +61,15 @@ test("Application messaging separates keys, reserves commands and never repeats 
       );
       events.push(JSON.parse(options.body));
       return new Response(null, { status: response });
+    }
+    if (new URL(url).pathname.endsWith("/lids")) {
+      const offset = Number(new URL(url).searchParams.get("offset"));
+      offsets.push(offset);
+      return Response.json(
+        offset < 10000
+          ? Array(1000).fill({ lid: "987654321@lid", pn: "898989898@c.us" })
+          : [{ lid: "111111111@lid", pn: "123456789@c.us" }],
+      );
     }
     if (new URL(url).pathname === "/api/sendText") {
       attempts++;
@@ -122,7 +132,11 @@ test("Application messaging separates keys, reserves commands and never repeats 
   const first = await (await send("message1")).json();
   assert.equal(first.status, "queued");
   assert.deepEqual(await (await send("message1")).json(), first);
-  assert.equal((await send("message1", created.key, "different")).status, 409);
+  const collision = await send("message1", created.key, "different");
+  assert.equal(collision.status, 409);
+  const conflict = (await collision.json()).error;
+  assert.equal(conflict.code, "IDEMPOTENCY_CONFLICT");
+  assert.equal(conflict.details.receiptId, first.id);
   assert.throws(() => store.getMessage(other, first.id));
   assert.equal(
     store.routeCommand(account, "123456789@c.us", {
@@ -131,6 +145,39 @@ test("Application messaging separates keys, reserves commands and never repeats 
       timestamp: Date.now() / 1000,
     }),
     false,
+  );
+  assert.equal(
+    store.routeCommand(account, "123456789@c.us", {
+      id: "literal",
+      body: "JOIN *",
+      timestamp: Date.now() / 1000,
+    }),
+    false,
+  );
+  await t.test(
+    "unsupported direct senders cannot block delivery or leak a reserved code into an automation",
+    () => {
+      for (const chat of [
+        "12345@c.us",
+        "0123456789@c.us",
+        "1234567890123456@c.us",
+      ]) {
+        assert.equal(
+          store.routeCommand(account, chat, {
+            id: chat,
+            body: "JOIN abc123",
+            timestamp: Date.now() / 1000,
+          }),
+          true,
+        );
+      }
+      assert.equal(
+        db
+          .prepare("SELECT count(*) n FROM whatsapp_jobs WHERE kind='inbound'")
+          .get().n,
+        0,
+      );
+    },
   );
   const incoming = JSON.stringify({
     event: "message.any",
@@ -164,6 +211,110 @@ test("Application messaging separates keys, reserves commands and never repeats 
   await tick();
   assert.equal(store.getMessage(app, first.id).status, "sent");
   assert.equal(attempts, 1);
+  await t.test(
+    "delayed commands resolve past page ten before sending, and require inbound acknowledgement",
+    async () => {
+      const sent = Math.floor(Date.now() / 1000) - 25 * 3600;
+      const message = { id: "delayed", body: "stop", timestamp: sent };
+      assert.equal(
+        store.routeCommand(account, "111111111@lid", message),
+        false,
+      );
+      db.prepare("UPDATE whatsapp_apps SET created=? WHERE id=?").run(
+        (sent - 1) * 1000,
+        app.id,
+      );
+      assert.equal(store.routeCommand(account, "111111111@lid", message), true);
+      const held = await (await send("message-held")).json();
+      response = 410;
+      for (let i = 0; i < 11; i++) await tick();
+      assert.deepEqual(
+        offsets,
+        Array.from({ length: 11 }, (_, i) => i * 1000),
+      );
+      const received = events.at(-1);
+      assert.equal(received.from, data.to);
+      assert.equal(received.text, "stop");
+      assert.equal(received.sentAt, sent * 1000);
+      assert.equal(store.getMessage(app, held.id).status, "queued");
+      assert.equal(await tick(), false);
+      db.prepare("UPDATE whatsapp_jobs SET due=0 WHERE id=?").run(received.id);
+      response = 204;
+      await tick();
+      assert.deepEqual(events.at(-1), received);
+      response = 410;
+      await tick();
+      assert.equal(store.getMessage(app, held.id).status, "cancelled");
+      assert.equal(attempts, 1);
+    },
+  );
+  await t.test(
+    "generic deletion cannot bypass WhatsApp unlink and key revocation",
+    async () => {
+      const { DELETE } = await import("../app/api/integrations/[id]/route.ts");
+      const { integrationRepository } =
+        await import("../lib/repositories/integration-repository.ts");
+      const linked = integrationRepository.getIntegration("whatsapp");
+      const result = await DELETE(
+        new Request("https://test/api/integrations/" + linked.id, {
+          method: "DELETE",
+          body: JSON.stringify({ expectedVersion: linked.version }),
+        }),
+        { params: Promise.resolve({ id: linked.id }) },
+      );
+      assert.equal(result.status, 400);
+      assert.match((await result.json()).error.message, /Unlink/);
+      assert.equal(
+        integrationRepository.getIntegration("whatsapp").id,
+        linked.id,
+      );
+    },
+  );
+  await t.test(
+    "pending commands survive expiry and do not starve unrelated applications",
+    async () => {
+      const realClock = Date.now;
+      let now = realClock() + 120000;
+      Date.now = () => now;
+      try {
+        const queuedElsewhere = store.queueMessage(other, "unrelated", data);
+        now += 10;
+        const incoming = {
+          id: "long-outage",
+          body: "STOP",
+          timestamp: Math.floor(now / 1000),
+        };
+        assert.equal(
+          store.routeCommand(account, "123456789@c.us", incoming),
+          true,
+        );
+        const fair = store.claimJob();
+        assert.equal(fair.id, queuedElsewhere.id);
+        store.finishJob(fair, "cancelled");
+        response = 503;
+        await tick();
+        const received = events.at(-1);
+        const start = now;
+        for (const days of [8, 31]) {
+          now = start + days * 86400000;
+          const held = await (await send("held-outage-" + days)).json();
+          await tick();
+          assert.equal(events.at(-1).id, received.id);
+          assert.equal(store.getMessage(app, held.id).status, "queued");
+          assert.equal(await tick(), false);
+        }
+        response = 204;
+        now += 61000;
+        await tick();
+        assert.equal(events.at(-1).id, received.id);
+        response = 410;
+        await tick();
+        assert.equal(attempts, 1);
+      } finally {
+        Date.now = realClock;
+      }
+    },
+  );
   response = 410;
   const cancel = await (await send("message2")).json();
   await tick();
